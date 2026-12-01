@@ -97,7 +97,7 @@ const AuriResultReport = (function () {
   }).join('');
   const wait = (what) => `<div class="rr-wait">${esc(what)}</div>`;
   const chapter = (title, body) => `<section class="chapter"><h2 class="h-chapter">${esc(title)}</h2>${body}</section>`;
-  /* ── 지도 그림 (2026-12-01) — 문서를 먼저 띄우고 drawMaps() 가 뒤따라 채움(사전진단서 지도와 같은 방식 · assets/doc-map.js · 바탕 브이월드).
+  /* ── 지도 그림 (2026-12-01) — 문서를 먼저 띄우고 drawMaps() 가 뒤따라 채움(사전진단서 지도와 같은 방식 · assets/doc-map.js · 바탕 네이버 정적 지도, 못 받으면 브이월드).
      render 가 그림 자리를 만들 때 그릴 내용(_specs)을 같이 적어 두고, drawMaps 가 그 목록대로 그림 */
   const C_DISTRICT = '#D83D64', C_ZONE = '#333333', C_CAND = '#2793C9';   // 지구 = 앱 메인색 · 사업구역 = 진회색 · 후보지 = 대조색
   let _specs = [], _ctx = null;
@@ -719,6 +719,7 @@ const AuriResultReport = (function () {
       let url = _mapCache[key];
       if (!url) {
         const opts = Object.assign({}, sp.opts);
+        if (opts.base == null) opts.base = 'naver';   // 바탕 = 네이버 정적 지도(AURI 11/26 요청, 못 받으면 doc-map 이 브이월드로) — 2026-12-01
         if (sp.regionOutline && reg && reg.rings) opts.outline = reg.rings;
         if (sp.points && ctx.points) opts.points = sp.points.flatMap((k) => ctx.points(k) || []);
         let out = null;

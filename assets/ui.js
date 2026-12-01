@@ -167,6 +167,9 @@ const AURI_ICON_EDIT =
 
    지정한 파일을 못 찾으면 같은 이름의 .png → 글자 로고 순으로 대체됩니다. */
 const AURI_BRAND_LOGO = 'assets/logo-auri.svg';
+/* 네이버 지도 Client ID — index.html 네이버 지도 스크립트 주소의 ncpKeyId 와 같은 값(공개 값, 비밀키 아님). 키를 바꾸면 두 곳 다.
+   문서 지도의 네이버 정적 지도(Static Map raster-cors)가 씀 — assets/doc-map.js (2026-12-01) */
+const AURI_NCP_KEY_ID = 'ikev3q84lb';
 const AURI_BRAND_TEXT = '건축공간연구원 AURI';
 const AURI_BRAND_SUB = '안전사업지구 진단 시뮬레이터';
 

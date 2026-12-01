@@ -95,6 +95,30 @@ const AuriDocMap = (function () {
     });
   }
 
+  /* ── 네이버 정적 지도 (2026-12-01, AURI 11/26 "보고서 지도를 네이버지도 베이스맵으로") ──
+     네이버 지도 화면은 그림으로 저장이 막히지만(위 설명), 네이버 클라우드 Maps 의 Static Map "raster-cors" 는
+     Web 서비스 URL(Referer)로 인증하고 Client ID 만 쿼리로 보내며(비밀키 없음) 응답에 Access-Control-Allow-Origin: * 가 붙어
+     캔버스에 그려 저장할 수 있습니다(2026-12-01 확인). 지도 한 장(가로·세로 최대 1,024px)을 같은 가운데·같은 확대 단계로 받아 그대로 깝니다.
+     조건: 콘솔(Application Services > Maps > Application 수정)에서 Static Map 체크 + Web 서비스 URL 에 이 사이트 주소.
+     받지 못하면(주소 미등록·한도·망 끊김) 브이월드 타일로 그립니다. Client ID = ui.js AURI_NCP_KEY_ID */
+  const NAVER_STATIC = 'https://maps.apigw.ntruss.com/map-static/v2/raster-cors';
+  /* 네이버 level 은 표준(타일) 확대 단계보다 한 단계 큼 — 같은 level 로 받으면 두 배 확대돼 경계선과 어긋남(2026-12-01 고흥 녹동항으로 확인) */
+  const NAVER_LEVEL_OFFSET = 1;
+  function loadNaver(W, H, lng, lat, z) {
+    const id = typeof AURI_NCP_KEY_ID !== 'undefined' ? AURI_NCP_KEY_ID : null;
+    if (!id || W > 1024 || H > 1024 || z - NAVER_LEVEL_OFFSET > 20 || z - NAVER_LEVEL_OFFSET < 0) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      const img = new Image();
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      img.crossOrigin = 'anonymous';
+      img.onload = () => finish(img);
+      img.onerror = () => finish(null);
+      setTimeout(() => finish(null), 10000);
+      img.src = NAVER_STATIC + '?w=' + W + '&h=' + H + '&center=' + lng.toFixed(6) + ',' + lat.toFixed(6) + '&level=' + (z - NAVER_LEVEL_OFFSET) + '&format=png&lang=ko&X-NCP-APIGW-API-KEY-ID=' + encodeURIComponent(id);
+    });
+  }
+
   /* ── 그리기 ─────────────────────────────────────────────────────── */
 
   /**
@@ -155,8 +179,17 @@ const AuriDocMap = (function () {
     const py = (lat) => (latToY(lat, z) - cy) * TILE + H / 2;
 
     /* ② 배경 타일 */
-    let baseOk = false;
-    if (o.base !== false) {
+    let baseOk = false, baseSrc = null;
+    /* base: 'naver' — 네이버 정적 지도 한 장(위 loadNaver). 못 받으면 아래 브이월드 타일로 */
+    if (o.base === 'naver') {
+      const nimg = await loadNaver(W, H, xToLng(cx, z), yToLat(cy, z), z);
+      if (nimg) {
+        ctx.drawImage(nimg, 0, 0, W, H); baseOk = true; baseSrc = 'naver';
+        ctx.fillStyle = `rgba(255,255,255,${o.baseFade == null ? 0.32 : o.baseFade})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+    if (o.base !== false && !baseOk) {
       const x0 = Math.floor(cx - W / 2 / TILE), x1 = Math.floor(cx + W / 2 / TILE);
       const y0 = Math.floor(cy - H / 2 / TILE), y1 = Math.floor(cy + H / 2 / TILE);
       const jobs = [];
@@ -166,7 +199,7 @@ const AuriDocMap = (function () {
       const tiles = await Promise.all(jobs.map((j) => loadTile(z, j.x, j.y)));
       tiles.forEach(function (img, i) {
         if (!img) return;
-        baseOk = true;
+        baseOk = true; baseSrc = 'vworld';
         ctx.drawImage(img, (jobs[i].x - cx) * TILE + W / 2, (jobs[i].y - cy) * TILE + H / 2);
       });
       /* 배경 위에 그리면 선이 묻혀 흰 막을 아주 옅게 덮습니다 (baseFade — 넓은 지도는 더 옅게) */
@@ -277,10 +310,10 @@ const AuriDocMap = (function () {
     const k = W / 1000;
 
     /* ⑥ 축척 막대 — 문서에 실리는 지도라 거리 기준이 있어야 합니다 */
-    drawScale(ctx, W, H, z, yToLat(cy, z), k);
+    drawScale(ctx, W, H, z, yToLat(cy, z), k, baseSrc === 'naver' ? 22 * k : 0);   // 네이버 사진은 왼쪽 아래에 NAVER 로고가 있어 막대를 위로
 
     /* ⑦ 출처 — 브이월드 이용 조건입니다. 배경 상자 없이 흰 테두리 글자로 (2026-11-10 담당자) */
-    const attr = baseOk ? '배경: 국토교통부 브이월드' : '배경 없음 (경계·지점만 표시)';
+    const attr = baseSrc === 'naver' ? '배경: 네이버 지도(NAVER Corp.)' : baseOk ? '배경: 국토교통부 브이월드' : '배경 없음 (경계·지점만 표시)';
     ctx.font = (11 * k).toFixed(1) + 'px Pretendard, sans-serif';
     const tw = ctx.measureText(attr).width;
     ctx.textAlign = 'left';
@@ -291,7 +324,7 @@ const AuriDocMap = (function () {
 
     return {
       dataUrl: canvas.toDataURL('image/png'),
-      zoom: z, baseOk: baseOk, heatOk: heatOk, attribution: attr,
+      zoom: z, baseOk: baseOk, baseSrc: baseSrc, heatOk: heatOk, attribution: attr,
       /* 사진 위치를 지도에서 찍을 때 쓰라고 되돌리는 함수도 넘깁니다 */
       toLatLng: function (canvasX, canvasY) {
         return {
@@ -302,7 +335,7 @@ const AuriDocMap = (function () {
     };
   }
 
-  function drawScale(ctx, W, H, z, lat, k) {
+  function drawScale(ctx, W, H, z, lat, k, lift) {
     k = k || 1;
     /* 이 확대 단계에서 1픽셀이 몇 m 인가 */
     const mPerPx = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, z);
@@ -310,7 +343,7 @@ const AuriDocMap = (function () {
     let m = nice[0];
     for (const v of nice) { if (v / mPerPx <= W * 0.28) m = v; }
     const w = m / mPerPx;
-    const x = 12 * k, y = H - 12 * k;
+    const x = 12 * k, y = H - 12 * k - (lift || 0);
 
     ctx.strokeStyle = '#333333';
     ctx.lineWidth = 2 * k;
