@@ -422,7 +422,8 @@ const AuriResultReport = (function () {
     return z.zones.map((zz, i) => {
       const ins = focus.filter((k) => hasField(zz, k)), fields = zoneFields(zz, focus);
       const risk = ins.map((k) => { const f = zfacts(zz.categories, zz.deaths, k); return f ? `<p class="bullet rr-sub">[${L[k]}] ${esc([f.count, f.time, f.place].filter(Boolean).join(' · '))}</p>` : ''; }).join('');
-      return `<p class="bullet"><span class="tag">[${esc(zz.name.replace(/^구역\s*/, '구역 '))}]</span> ※ ${esc(ins.map((k) => L[k]).join('×') || '중점관리분야 사고 없음')}${ex.length ? ` + 지역협의체 추가 ${esc(ex.map((k) => L[k]).join('·'))}` : ''}${zz.areaKm2 ? ` · 약 ${nf(zz.areaKm2, 2)}㎢` : ''}</p>
+      /* 구역 소제목 — 예시안 "□ [구역 ❶ …]" (h4.rr-zone: 화면은 □ 를 CSS 로 붙이고, 한글 내려받기는 □ 소제목 모양) */
+      return `<h4 class="rr-zone">[${esc(zz.name.replace(/^구역\s*/, '구역 '))}] ※ ${esc(ins.map((k) => L[k]).join('×') || '중점관리분야 사고 없음')}${ex.length ? ` + 지역협의체 추가 ${esc(ex.map((k) => L[k]).join('·'))}` : ''}${zz.areaKm2 ? ` · 약 ${nf(zz.areaKm2, 2)}㎢` : ''}</h4>
         <p class="bullet rr-sub"><span class="tag">(장소별 위험요인 — 데이터)</span></p>${risk || '<p class="bullet rr-sub">구역 안 중점관리분야 사고 없음</p>'}
         ${projectTable(zz, fields, i + 1, extraFor('district'))}`;
     }).join('') + `<p class="note-under">※ 사업구역 경계: AURI 사업구역 위치도(PPT 도형, 이예린 ’26.11.24)를 지도 좌표로 옮겨 집계 · 사업 후보 = 7대 안전유형 맞춤형 사업팔레트 v4(’26.11.24) 중 구역 분야·공간유형에 맞는 단위사업(규칙으로 고름 — 최종 사업·물량은 연구진 선정)</p>`;

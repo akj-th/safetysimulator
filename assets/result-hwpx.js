@@ -83,6 +83,7 @@
   /** 조각 → 글 조각(run). 꼬리표 "(목적)" 은 괄호 안만 굵게 — AURI 예시안 표기 */
   function runsOf(segs, st) {
     return segs.map((g) => {
+      if (g.cp) return run(g.cp, g.t);   // 범례 색 점처럼 글자 모양을 따로 정한 조각
       if (g.s) return run(st.cpSub || st.cp, g.t);
       if (g.b) {
         const m = g.tag && g.t.match(/^\((.+)\)$/);
@@ -104,7 +105,7 @@
 
   /* ── 표 ────────────────────────────────────────────────────────── */
   const POS = '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>';
-  /* 자료 표는 "글자처럼 취급"을 끕니다 — 글자처럼 놓인 표는 쪽을 넘어 나뉘지 못해, 긴 표가 통째로 다음 쪽으로 밀리고 쪽 끝을 넘쳤습니다(관악 <표 5-1>, 12/01).
+  /* (12/01 바뀜: 자료 표는 tableXml 이 한 쪽 분량씩 잘라 글자처럼 취급(POS)으로 두고, 한 쪽보다 큰 조각만 아래 POS_FLOW) 자료 표는 "글자처럼 취급"을 끕니다 — 글자처럼 놓인 표는 쪽을 넘어 나뉘지 못해, 긴 표가 통째로 다음 쪽으로 밀리고 쪽 끝을 넘쳤습니다(관악 <표 5-1>, 12/01).
      AURI 예시안의 긴 표(<표 5-1> 등)와 같은 배치 — 문단 기준 위, 단 가운데 */
   const POS_FLOW = '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>';
   const SUB = (va) => `<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="${va || 'CENTER'}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">`;
@@ -223,20 +224,58 @@
       const inner = x.w - m.l - m.r;
       x.paras = L.length ? L.map((segs) => para(stBullet && /^•/.test(segs[0].t) ? stBullet : st, [segs])).join('') : para(st, []);
       x.need = m.t + m.b + Math.max(1, L.reduce((s, segs) => s + estLines(segs.map((q) => q.t).join(''), inner, 1000), 0)) * LINE;
+      /* 쪽 나눔을 정할 때 쓰는 실제에 가까운 높이 — 표 글 10pt·줄 간격 130%(1,300) · 한글 글자 폭 약 920(장평 90%) · 10% 여유 (x.need 는 빈칸이 안 남게 일부러 낮게 둔 값) */
+      x.real = Math.round((m.t + m.b + Math.max(1, L.reduce((s, segs) => s + Math.max(1, Math.ceil(textUnits(segs.map((q) => q.t).join('')) / Math.max(4, inner / 920))), 0)) * 1300) * 1.1);
       x.m = m;
       x.bf = x.head ? T.head.bf : T.body.bf[bodyRows.indexOf(x.r) % T.body.bf.length];
     }
     /* 행 높이 — 한 행짜리 칸의 최대, 여러 행 병합 칸이 모자라면 마지막 행에 더함 */
     const rh = g.rows.map((_, r) => Math.max(1400, ...g.cells.filter((x) => x.r === r && x.rs === 1).map((x) => x.need)));
     for (const x of g.cells.filter((y) => y.rs > 1)) { const have = rh.slice(x.r, x.r + x.rs).reduce((a, b) => a + b, 0); if (x.need > have) rh[x.r + x.rs - 1] += x.need - have; }
-    let rowsXml = '';
-    g.rows.forEach((_, r) => {
-      rowsXml += '<hp:tr>' + g.cells.filter((x) => x.r === r).sort((a, b) => a.c - b.c).map((x) => tc({ head: x.head, bf: x.bf, va: 'CENTER', paras: x.paras, c: x.c, r: x.r, cs: x.cs, rs: x.rs, w: x.w, h: rh.slice(x.r, x.r + x.rs).reduce((a, b) => a + b, 0), m: x.m })).join('') + '</hp:tr>';
-    });
     const cap = tableEl.caption && !skipEl(tableEl.caption) ? captionText(tableEl.caption) : '';
-    const H = rh.reduce((a, b) => a + b, 0);
+    /* ── 쪽 나눔 (2026-12-01) ──
+       한글에 표를 나누게 맡기면 ① 쪽 끝에 머리줄만 남거나(고흥 <표 2-1>·정읍 <표 5-2>) ② 칸 안 글이 잘려 다음 쪽에 한 줄 조각이 남았음(고흥 참고 1 <표 2>).
+       → 표가 한 쪽에 들어가면 통째로, 길면 우리가 한 쪽 분량씩 잘라 조각마다 머리줄을 붙인 표 여러 개로 만듦(뒤 조각 캡션 "(계속)").
+       조각은 모두 "글자처럼 취급 + 나누지 않음" — 들어갈 자리가 없으면 문단째 다음 쪽으로 가서 순서가 그대로임
+       (떠 있는 표로 두면 표만 넘어가고 뒤 ※ 주석·□ 제목이 앞 쪽에 먼저 남았음, 정읍 붙임).
+       높이 어림 = 행마다 큰 쪽: 실제에 가까운 글 높이(x.real — 줄 간격 130%·10% 여유) · 화면에 그려진 행 높이를 한글 표 폭에 맞춰 늘인 값 × 1.2.
+       (rh 는 빈칸이 안 남게 일부러 낮게 둔 값이라 쪽 나눔에 쓰면 관악 <표 5-1> 이 쪽 밖으로 넘쳤음 — 12/01)
+       자르는 자리는 병합 칸(rowspan — 분야 머리 칸 등)이 걸치지 않는 행 경계만 */
+    const rect = tableEl.getBoundingClientRect();
+    const scale = rect.width > 0 ? W / rect.width * 1.2 : 0;
+    const rr = g.rows.map((_, r) => Math.max(1400, ...g.cells.filter((x) => x.r === r && x.rs === 1).map((x) => x.real)));
+    for (const x of g.cells.filter((y) => y.rs > 1)) { const have = rr.slice(x.r, x.r + x.rs).reduce((a, b) => a + b, 0); if (x.real > have) rr[x.r + x.rs - 1] += x.real - have; }
+    const rowH = g.rows.map((tr, r) => Math.max(rr[r], scale ? Math.round(tr.getBoundingClientRect().height * scale) : 0));
+    const LIMIT = ctx.textH || 72850;
+    const headRows = [...new Set(g.cells.filter((x) => x.head).map((x) => x.r))].sort((a, b) => a - b);
+    const bRows = g.rows.map((_, r) => r).filter((r) => !headRows.includes(r));
+    const sumH = (list) => list.reduce((a, r) => a + rowH[r], 0);
+    const mk = (rowList, capText, big) => {
+      const at = new Map(rowList.map((r, i) => [r, i]));
+      let xml = '';
+      rowList.forEach((r) => {
+        xml += '<hp:tr>' + g.cells.filter((x) => x.r === r).sort((a, b) => a.c - b.c).map((x) => tc({ head: x.head, bf: x.bf, va: 'CENTER', paras: x.paras, c: x.c, r: at.get(x.r), cs: x.cs, rs: x.rs, w: x.w, h: rh.slice(x.r, x.r + x.rs).reduce((a, b) => a + b, 0), m: x.m })).join('') + '</hp:tr>';
+      });
+      return hostPara(M, tblOpen(ctx, { rows: rowList.length, cols: g.colCnt, bf: T.bf, W, H: rowList.reduce((a, r) => a + rh[r], 0), out: T.outMargin, inm: T.inMargin, repeat: headRows.length > 0, caption: captionXml(M, capText, W), flow: !!big, pageBreak: big ? 'CELL' : 'NONE' }) + xml + '</hp:tbl>');
+    };
     ctx.report.tables++;
-    return hostPara(M, tblOpen(ctx, { rows: g.rows.length, cols: g.colCnt, bf: T.bf, W, H, out: T.outMargin, inm: T.inMargin, repeat: g.cells.some((x) => x.head), caption: captionXml(M, cap, W), flow: true, pageBreak: 'CELL' }) + rowsXml + '</hp:tbl>');
+    if (sumH(g.rows.map((_, r) => r)) < LIMIT * 0.9) return mk(g.rows.map((_, r) => r), cap);
+    /* 길이 표 — 병합 칸이 걸치지 않는 행에서만 끊어 묶음(group)을 만들고, 한 쪽(본문 높이 85%)에 들어가게 묶음을 채움 */
+    const canStart = (r) => !g.cells.some((x) => x.r < r && x.r + x.rs > r);
+    const groups = []; let cur = [];
+    for (const r of bRows) { if (cur.length && canStart(r)) { groups.push(cur); cur = []; } cur.push(r); }
+    if (cur.length) groups.push(cur);
+    const headH = sumH(headRows), capH = cap ? 1800 : 0;
+    const chunks = []; let ch = [], chH = headH + capH;
+    for (const gr of groups) {
+      const h = sumH(gr);
+      if (ch.length && chH + h > LIMIT * 0.85) { chunks.push(ch); ch = []; chH = headH + capH; }
+      ch = ch.concat(gr); chH += h;
+    }
+    if (ch.length) chunks.push(ch);
+    ctx.report.tableSplit = (ctx.report.tableSplit || 0) + 1;
+    /* 한 묶음이 한 쪽보다 큰 조각(행 하나가 아주 긴 관악 <표 5-1> 등)은 예전처럼 떠 있는 표 + 칸 단위 나눔 — 안 나누면 쪽 밖으로 넘침 */
+    return chunks.map((c, i) => mk(headRows.concat(c), i === 0 ? cap : (cap ? cap + ' (계속)' : ''), headH + capH + sumH(c) > LIMIT * 0.95)).join('');
   }
 
   /* ── 칸 하나짜리 상자들 (작성 예정 · 방법론 상자) ──────────────── */
@@ -340,11 +379,20 @@
     ctx.emit(hostPara(M, tblOpen(ctx, { rows: rows.length, cols: n, bf: M.table.bf, W, H, out: M.table.outMargin, inm: F.inMargin }) + rowsXml + '</hp:tbl>'));
     ctx.last = 'figure';
   }
-  /** 그림 범례 — 색 점은 옮길 수 없어 이름만 "범례: 복합위험지구 · 사업구역" */
+  /** 그림 범례 — 화면의 색 점(<i style="background:#…">)을 같은 색 글자 "●"(선 모양 범례는 "━")로.
+      색마다 표 주석 글자 모양을 복제해 글자색만 바꾼 것을 하나씩 더함(ctx.colorCp — build 끝에 header.xml 에 넣음, 2026-12-01) */
   function legend(ctx, el) {
-    const items = [...el.children].map((c) => (c.textContent || '').trim()).filter(Boolean);
-    const t = items.length ? items.join(' · ') : (el.textContent || '').trim();
-    if (t) ctx.emit(para(ctx.M.tableNote, textLines('범례: ' + t)));
+    const segs = [];
+    for (const c of el.children) {
+      const label = (c.textContent || '').trim(); if (!label) continue;
+      const i = c.querySelector('i'), st = i ? (i.getAttribute('style') || '') : '';
+      const col = (st.match(/background:\s*(#[0-9A-Fa-f]{6})/) || [])[1];
+      if (segs.length) segs.push({ t: '    ', b: false, s: false });
+      if (col && ctx.colorCp) segs.push({ t: /height:\s*3px/.test(st) ? '━ ' : '● ', b: false, s: false, cp: ctx.colorCp(col, ctx.M.tableNote.cp) });
+      segs.push({ t: label, b: false, s: false });
+    }
+    if (segs.length) ctx.emit(para(ctx.M.tableNote, [segs]));
+    else { const t = (el.textContent || '').trim(); if (t) ctx.emit(para(ctx.M.tableNote, textLines('범례: ' + t))); }
   }
 
   /* ── 문단 종류 ─────────────────────────────────────────────────── */
@@ -374,7 +422,8 @@
     if (el.tagName === 'H1') st = M.partTitle;
     else if (el.tagName === 'H2') st = /^요약/.test(t) ? M.partTitle : M.chapter;
     else st = /^\d+\.\d+/.test(t) ? M.section : /^\d+\.\s/.test(t) ? M.chapter : M.subhead;
-    ctx.emit(para({ pp: st.pp, st: st.st, cp: st.cp, cpBold: st.cp, cpSub: st.cpSuffix || st.cp }, L));
+    const L2 = st === M.subhead && !/^\s*□/.test(t) ? [[{ t: '□ ', b: false, s: false }].concat(L[0])].concat(L.slice(1)) : L;   // 예시안 "□ [구역 ❶ …]"
+    ctx.emit(para({ pp: st.pp, st: st.st, cp: st.cp, cpBold: st.cp, cpSub: st.cpSuffix || st.cp }, L2));
     ctx.last = 'heading';
   }
   /** 표지 — AURI 제목 상자({{제목}} · {{지자체}})를 그대로 쓰고, 위아래에 연구용역 이름·날짜·기관 */
@@ -436,6 +485,25 @@
     const tps = U().topParas(sx);
     const first = U().stripLineseg(tps[0].xml);                       // 용지·여백(secPr) + 쪽 번호 — 문서 맨 앞에 한 번만
     const coverP = tps.find((p) => /<hp:container /.test(p.xml) && /\{\{제목\}\}/.test(p.xml));
+    /* 본문 높이(HWPUNIT) = 용지 높이 − 위·아래 여백 − 머리말·꼬리말 — 표를 나눌지 정할 때 씀 */
+    const pg = first.match(/<hp:pagePr [^>]*height="(\d+)"/), mgn = first.match(/<hp:margin [^>]*>/);
+    const mv = (k) => { const m = mgn && mgn[0].match(new RegExp(k + '="(\\d+)"')); return m ? +m[1] : 0; };
+    const textH = pg ? +pg[1] - mv('top') - mv('bottom') - mv('header') - mv('footer') : 72850;
+    /* 범례 색 점 — 글자 모양을 색마다 복제(같은 색은 한 번만) */
+    const hdrF = get('Contents/header.xml');
+    let hx = hdrF ? td.decode(hdrF.data) : '';
+    let nextCp = Math.max(0, ...[...hx.matchAll(/<hh:charPr id="(\d+)"/g)].map((m) => +m[1])) + 1;
+    const colorMap = new Map(), addedCp = [];
+    const colorCp = (hex, base) => {
+      const key = hex.toUpperCase() + '|' + base;
+      if (colorMap.has(key)) return colorMap.get(key);
+      const m = hx.match(new RegExp('<hh:charPr id="' + base + '"[\\s\\S]*?</hh:charPr>'));
+      if (!m) return base;
+      const id = nextCp++;
+      addedCp.push(m[0].replace(/^<hh:charPr id="\d+"/, '<hh:charPr id="' + id + '"').replace(/textColor="#[0-9A-Fa-f]{6}"/, 'textColor="' + hex.toUpperCase() + '"'));
+      colorMap.set(key, id);
+      return id;
+    };
 
     /* ① 그림을 먼저 JPEG 로 (비동기) — 다 그려진 것만 */
     const imgs = new Map(); let k = 0;
@@ -446,7 +514,7 @@
       if (j) { j.id = 'rimg' + (++k); imgs.set(im, j); }
     }
     /* ② 화면을 위에서부터 */
-    const ctx = { M: map, imgs, out: [], pb: false, afterCover: false, last: null, z: 0, coverTpl: coverP ? U().stripLineseg(coverP.xml) : null,
+    const ctx = { M: map, imgs, out: [], pb: false, afterCover: false, last: null, z: 0, textH, colorCp: hdrF ? colorCp : null, coverTpl: coverP ? U().stripLineseg(coverP.xml) : null,
       report: { tables: 0, figures: 0, waits: 0, missing: [] } };
     ctx.emit = (xml) => {
       if (!xml) return;
@@ -457,6 +525,10 @@
     };
     walk(ctx, rootEl);
     secF.data = te.encode(head + first + ctx.out.join('') + '</hs:sec>');
+    if (addedCp.length) {
+      hx = hx.replace('</hh:charProperties>', addedCp.join('') + '</hh:charProperties>').replace(/<hh:charProperties itemCnt="(\d+)"/, (m0, c) => '<hh:charProperties itemCnt="' + (+c + addedCp.length) + '"');
+      hdrF.data = te.encode(hx);
+    }
 
     /* ③ 그림 파일 · 목록 · 제목 · 미리보기 글 */
     const items = [];

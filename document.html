@@ -236,6 +236,9 @@ table.guide .bullet{margin:0 0 3px; padding-left:16px; text-align:left} table.gu
 /* ── 결과보고서 탭 (2026-11-20, assets/result-report.js) ─────────── */
 .rr-wait{border:1px dashed var(--g1); padding:14px 16px; margin:10px 0; font-size:var(--fs-sm); color:var(--g2)}
 .rr-map-grid{display:grid; grid-template-columns:1fr 1fr; gap:0 12px}   /* (참고 1) 후보지 지도 두 장 나란히 */
+/* 3.3 구역 소제목 — 예시안 "□ [구역 ❶ …]" (한글 내려받기에서 □ 소제목 모양으로) */
+.doc h4.rr-zone{font-size:var(--fs-body); font-weight:700; color:var(--k); margin:22px 0 6px}
+.doc h4.rr-zone::before{content:'□ '}
 .rr-fig-cap{font-size:var(--fs-cap); color:var(--g2); text-align:center; margin:2px 0 0}
 .bullet.rr-sub{margin-left:20px}
 .bullet.rr-sub::before{content:'-'}
@@ -1253,9 +1256,9 @@ function fieldReport() {
    않아 캔버스가 오염되기 때문입니다. html2canvas 를 써도 같은 곳에서
    막힙니다 (스트리트뷰 캡처가 막힌 것과 같은 이유).
 
-   그래서 **우리가 직접 캔버스에 그립니다.** 배경은 국토교통부 브이월드
-   타일을 씁니다 — 공공 서비스이고 가져다 쓰는 것이 허용돼 있으며
-   인증키도 필요 없습니다. 자세한 것은 assets/doc-map.js 머리말 참고.
+   그래서 **우리가 직접 캔버스에 그립니다.** 배경은 네이버 정적 지도(Static Map raster-cors —
+   그림으로 저장 허용, 2026-12-01)이고, 받지 못하면 국토교통부 브이월드 타일을 씁니다.
+   자세한 것은 assets/doc-map.js 머리말 참고.
    ════════════════════════════════════════════════════════════════════ */
 
 /* 지도에 찍는 분야 색 — index.html 의 INCIDENT_CATEGORIES 와 같은 값입니다.
@@ -1375,7 +1378,8 @@ async function renderMaps() {
 
     let url = _mapCache[spec.id];
     if (!url) {
-      const out = await AuriDocMap.toImage(spec.w, spec.h, spec.opts);
+      /* 바탕 = 네이버 정적 지도(2026-12-01 담당자 — 결과보고서와 같게). 못 받으면 doc-map 이 브이월드 타일로 */
+      const out = await AuriDocMap.toImage(spec.w, spec.h, Object.assign({ base: 'naver' }, spec.opts));
       if (!out) { if (wait) wait.textContent = '지도를 그릴 수 없습니다'; continue; }
       url = _mapCache[spec.id] = out.dataUrl;
     }
