@@ -92,6 +92,60 @@ function readPptZones(file, kind) {
   return { zones, crs: 5186, field: 'PPT 도형', file: path.relative(ROOT, full), meta: gj.meta || null };
 }
 
+/* 지도 그림용 경계 — 위경도 [경도, 위도] 고리, 2m 단순화 · 소수 6자리 (결과보고서 그림 1·2-3·3-1·참고 1, 2026-12-01).
+   AURI 계획 경계라 개인정보가 아니어서 웹 자료에 싣습니다(1단계 지도에 조사지 경계를 싣는 것과 같음) */
+function simplifyDP(pts, tol) {
+  if (pts.length < 4) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); const [x1, y1] = pts[a], [x2, y2] = pts[b]; const L = Math.hypot(x2 - x1, y2 - y1);
+    let md = -1, mi = -1;
+    for (let i = a + 1; i < b; i++) { const [x, y] = pts[i]; const d = L ? Math.abs((x2 - x1) * (y1 - y) - (x1 - x) * (y2 - y1)) / L : Math.hypot(x - x1, y - y1); if (d > md) { md = d; mi = i; } }
+    if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function lonLatRings(shapes, crs) {
+  const p = crs === 4326 ? null : proj4(CRS[crs], WGS84);
+  return shapes.flatMap((s) => s.rings).map((r) => simplifyDP(r, crs === 4326 ? 0.00002 : 2).map(([x, y]) => { const [lng, lat] = p ? p.forward([x, y]) : [x, y]; return [+lng.toFixed(6), +lat.toFixed(6)]; }));
+}
+
+/* 1차 조사지(강원대 gis_0901 「최종 조사지」 — 1차 지역협의체·현장조사가 다룬 곳)가 최종 지구·후보지 중 어디에 드는지.
+   AURI 11/26(김가은): 협의체가 장소를 짚은 의견은 최종 지구와 달라도 후보지에 해당하면 그 후보지 맞춤형 사업에 추가,
+   후보지에도 해당하지 않으면 AURI 가 기준을 정해 다시 알려 줌 → 결과보고서가 협의체 추가 분야를 어디 사업에 붙일지 이것으로 정함.
+   at = 지구·후보지 중 1차 조사지와 30% 이상 겹치는 곳(여럿이면 큰 쪽, 같으면 지구) — 없으면 outside(AURI 기준 대기).
+   (가장 큰 쪽만 고르면 당진처럼 지구와 절반이 겹쳐도 '밖'이 되어 30% 기준으로 둠, 2026-12-01) */
+const FIRST_SITE_DIR = path.join(ROOT, 'data/raw/gis_0901/최종 조사지');
+function firstSiteShare(slug, D, C) {
+  const f = path.join(FIRST_SITE_DIR, slug + '_OverlapUnion_1.shp');
+  if (!fs.existsSync(f) || !D) return null;
+  const S = readPolygons(f), sCrs = crsOf(f);
+  const toD = proj4(CRS[sCrs], CRS[D.crs]), toC = proj4(CRS[sCrs], CRS[5186]);
+  const bb = S.reduce((b, s) => [Math.min(b[0], s.bbox[0]), Math.min(b[1], s.bbox[1]), Math.max(b[2], s.bbox[2]), Math.max(b[3], s.bbox[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+  const step = sCrs === 4326 ? Math.max(0.0002, Math.sqrt((bb[2] - bb[0]) * (bb[3] - bb[1]) / 4000)) : Math.max(20, Math.sqrt((bb[2] - bb[0]) * (bb[3] - bb[1]) / 4000));
+  const live = C.zones.map((z, i) => ({ z, i })).filter(({ z }) => z.shape);
+  let n = 0, inD = 0, out = 0; const hit = {};
+  for (let x = bb[0] + step / 2; x < bb[2]; x += step) for (let y = bb[1] + step / 2; y < bb[3]; y += step) {
+    if (!S.some((s) => inBBox(x, y, s.bbox) && pointInShape(x, y, s))) continue;
+    n++;
+    const [dx, dy] = toD.forward([x, y]);
+    const a = D.zones.some((z) => inBBox(dx, dy, z.shape.bbox) && pointInShape(dx, dy, z.shape));
+    if (a) inD++;
+    const [cx, cy] = toC.forward([x, y]);
+    let b = false;
+    for (const { z } of live) if (inBBox(cx, cy, z.shape.bbox) && pointInShape(cx, cy, z.shape)) { hit[z.no] = (hit[z.no] || 0) + 1; b = true; }
+    if (!a && !b) out++;
+  }
+  if (!n) return null;
+  const pc = (v) => +(v / n * 100).toFixed(1);
+  const cands = Object.fromEntries(Object.entries(hit).map(([k, v]) => [k, pc(v)]));
+  const OVERLAP_MIN = 30;
+  const opts = [['district', null, pc(inD)], ...Object.entries(cands).map(([k, v]) => ['candidate', +k, v])].filter((o) => o[2] >= OVERLAP_MIN);
+  const best = opts.length ? opts.reduce((m, o) => (o[2] > m[2] ? o : m), opts[0]) : ['outside', null, pc(out)];
+  return { file: path.relative(ROOT, f), district: pc(inD), candidates: cands, outside: pc(out), at: best[0], candNo: best[1] };
+}
+
 /* ── 누적기 (build-stats 와 같은 꼴 + 요일·월·사건 수) ───────────────── */
 const AGE_BUCKETS = ['0-9', '10-19', '20-29', '30-39', '40-49', '50-59', '60-69', '70-79', '80+'];
 const pct = (a, b) => (b > 0 ? Number((a / b * 100).toFixed(1)) : null);
@@ -234,19 +288,23 @@ function runRegion(slug, cfg) {
   const out = {
     region: slug, label: REGIONS[slug].label || slug, source: cfg.source || null, generatedAt: new Date().toISOString().slice(0, 10),
     basis: '119 구급출동(2023~2025) · 명 = 출동 기록(환자) 수 · 건 = 같은 신고일·시각(분)·지번 한 사건 · 비율(share) = 지자체 전체 대비 · 22~05시 = 22시~04시대 · 금~일 · 반복 지점 = 같은 지번 임계 이상(분야별 REPEAT_THRESHOLD, spots2 = 2회 이상) · topDongs 는 원자료 동(법정동) 이름' +
-      ' · deaths = 자살 사망지점(’22~’24, AURI 2026-11-23) — share = 지자체 전체 사망 대비, repeat = 같은 건물(또는 지번) 2명 이상 개소·명(이름 없음) · district.place = 지구가 20% 이상 걸친 행정동(면적) + 일원',
+      ' · deaths = 자살 사망지점(’22~’24, AURI 2026-11-23) — share = 지자체 전체 사망 대비, repeat = 같은 건물(또는 지번) 2명 이상 개소·명(이름 없음) · district.place = 지구가 20% 이상 걸친 행정동(면적) + 일원' +
+      ' · rings = 지도 그림용 경계(위경도 [경도, 위도], 2m 단순화) · firstSite = 1차 조사지(강원대 최종 조사지)가 지구·후보지에 든 면적 비율, at = 가장 큰 곳(협의체 추가 분야를 붙일 곳)',
     files: { zones: Z.file, nameField: Z.field, district: D ? D.file : null, crs: Z.crs },
     labels: Object.fromEntries(CATEGORY_ORDER.map((k) => [k, CATEGORY_LABEL[k]])),
     regionTotals: { ...Object.fromEntries(Object.entries(regionAcc).map(([k, a]) => [k, { n: a.n, events: a.events.size, years: a.years }])),
       ...(deaths.length ? { suicideDeath: { n: deaths.length, years: summarizeDeaths(deaths).years } } : {}) },
     district: { name: cfg.districtName || null, place: cover ? cover.place : null, dongs: cover ? cover.dongs : null,
-      areaKm2: D ? +D.zones.reduce((s, z) => s + (z.areaKm2 || 0), 0).toFixed(3) : null, categories: cats(districtAcc), deaths: deathOut(dIn.district) },
-    zones: Z.zones.map((z, i) => ({ id: z.id, name: z.name, type: z.type || null, place: z.place || null, areaKm2: z.areaKm2, categories: cats(zoneAcc[i]), deaths: deathOut(dIn.zones[i]) })),
+      areaKm2: D ? +D.zones.reduce((s, z) => s + (z.areaKm2 || 0), 0).toFixed(3) : null, categories: cats(districtAcc), deaths: deathOut(dIn.district),
+      rings: D ? lonLatRings(D.zones.map((z) => z.shape), D.crs) : null },
+    zones: Z.zones.map((z, i) => ({ id: z.id, name: z.name, type: z.type || null, place: z.place || null, areaKm2: z.areaKm2, categories: cats(zoneAcc[i]), deaths: deathOut(dIn.zones[i]), rings: lonLatRings([z.shape], Z.crs) })),
+    /* 1차 조사지(1차 지역협의체·현장조사 장소)가 지구·후보지 중 어디에 드는지 — 협의체 추가 분야를 붙일 곳(AURI 11/26) */
+    firstSite: firstSiteShare(slug, D, C),
     /* 4장 후보지 ②③ — 걸친 행정동·건수(지자체 전체 대비) */
     candidates: C.zones.map((z, i) => { const cv = dongCover([z.shape], 5186);
       /* 도형이 거의 다 행정동 밖(바다)이면 PPT 도형 위치가 어긋난 것(옹진 0%) — 건수를 싣지 않고 확인 요청. 해안 마을은 바다를 넉넉히 그려 30%대도 있음(고흥 ③ 35.8%, 제자리) */
       const warn = !cv || cv.land < 10 ? `PPT 도형이 행정동 경계 밖에 놓임(육지 ${cv ? cv.land : 0}%) — AURI 위치 확인 필요` : null;
-      return { id: z.id, no: z.no, name: z.name, areaKm2: z.areaKm2, areaNote: z.areaNote, place: cv ? cv.place : null, dongs: cv ? cv.dongs : null, land: cv ? cv.land : 0, warn, categories: warn ? {} : cats(candAcc[i]), deaths: warn ? null : deathOut(dIn.cands[i]) }; }),
+      return { id: z.id, no: z.no, name: z.name, areaKm2: z.areaKm2, areaNote: z.areaNote, place: cv ? cv.place : null, dongs: cv ? cv.dongs : null, land: cv ? cv.land : 0, warn, categories: warn ? {} : cats(candAcc[i]), deaths: warn ? null : deathOut(dIn.cands[i]), rings: lonLatRings([z.shape], 5186) }; }),
     ppt: Z.meta || C.meta || null,
   };
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -268,6 +326,7 @@ function runRegion(slug, cfg) {
   const dd = out.district;
   console.log(`${slug}: 지구 ${D ? (dd.areaKm2 + '㎢ ' + (dd.place || '')) : '-'} · 구역 ${Z.zones.length} · 출동 ${rows.length} · 사망 ${deaths.length} → ${path.relative(ROOT, outFile)} · 지번 목록 ${lines.length - 1}줄`);
   console.log(`  지구  ${Object.entries(dd.categories).map(([k, v]) => `${CATEGORY_LABEL[k]} ${v.n}(${v.share}%)`).join(' · ') || '출동 없음'}${dd.deaths ? ` · 자살 사망 ${dd.deaths.n}(${dd.deaths.share}%)` : ''}`);
+  if (out.firstSite) { const fs1 = out.firstSite; console.log(`  1차 조사지  지구 ${fs1.district}% · 후보지 ${Object.entries(fs1.candidates).map(([k, v]) => k + '번 ' + v + '%').join(' ') || '0%'} · 밖 ${fs1.outside}% → ${fs1.at}${fs1.candNo ? ' ' + fs1.candNo : ''}`); }
   for (const z of out.candidates) console.log(`  후보지 ${String(z.name).slice(0, 26).padEnd(26)} ${z.areaKm2}㎢ · 육지 ${z.land}% · ${z.warn ? '⚠ ' + z.warn : ''}${Object.entries(z.categories).map(([k, v]) => `${CATEGORY_LABEL[k]} ${v.n}(${v.share}%)`).join(' · ') || '출동 없음'}${z.deaths && z.deaths.n ? ` · 자살 사망 ${z.deaths.n}` : ''}`);
   for (const z of out.zones) console.log(`  ${String(z.name).slice(0, 30).padEnd(30)} ${Object.entries(z.categories).map(([k, v]) => `${CATEGORY_LABEL[k]} ${v.n}(${v.share}%)`).join(' · ') || '출동 없음'}${z.deaths && z.deaths.n ? ` · 자살 사망 ${z.deaths.n}` : ''}`);
   return out;

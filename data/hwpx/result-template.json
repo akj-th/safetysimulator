@@ -1,0 +1,252 @@
+{
+ "_about": "결과보고서 한글(hwpx) 내려받기 서식 번호표 — tools/build-result-hwpx-template.mjs 가 만듦(손으로 고치지 않음). 번호는 Contents/header.xml 의 글자 모양(charPr)·문단 모양(paraPr)·스타일(style)·테두리(borderFill) id",
+ "source": "20261118_AURI_김가은_결과보고서안_정읍.hwpx (서식만)",
+ "page": {
+  "width": 59528,
+  "height": 84186,
+  "left": 5669,
+  "right": 5669,
+  "textWidth": 48190
+ },
+ "cover": {
+  "container": true,
+  "blank": {
+   "pp": "35",
+   "st": "0",
+   "cp": "24"
+  },
+  "date": {
+   "pp": "40",
+   "st": "0",
+   "cp": "27"
+  },
+  "kicker": {
+   "pp": "40",
+   "st": "0",
+   "cp": "23"
+  },
+  "pageHiding": "<hp:ctrl><hp:pageHiding hideHeader=\"0\" hideFooter=\"0\" hideMasterPage=\"0\" hideBorder=\"0\" hideFill=\"0\" hidePageNum=\"1\"/></hp:ctrl>"
+ },
+ "partTitle": {
+  "pp": "20",
+  "st": "0",
+  "cp": "50",
+  "cpSuffix": "51"
+ },
+ "chapter": {
+  "pp": "236",
+  "st": "0",
+  "cp": "8"
+ },
+ "section": {
+  "pp": "237",
+  "st": "0",
+  "cp": "9"
+ },
+ "subhead": {
+  "pp": "238",
+  "st": "0",
+  "cp": "267"
+ },
+ "body": {
+  "pp": "48",
+  "st": "0",
+  "cp": "14",
+  "cpBold": "98"
+ },
+ "bullet": {
+  "pp": "48",
+  "st": "0",
+  "cp": "14",
+  "cpBold": "98",
+  "prefix": "<hp:run charPrIDRef=\"52\"><hp:t> </hp:t></hp:run>",
+  "marker": " ○ "
+ },
+ "sub": {
+  "pp": "49",
+  "st": "0",
+  "cp": "14",
+  "cpBold": "98",
+  "marker": "   - "
+ },
+ "note": {
+  "pp": "51",
+  "st": "0",
+  "cp": "131",
+  "cpBold": "131",
+  "prefix": "<hp:run charPrIDRef=\"128\"><hp:t><hp:fwSpace/> <hp:fwSpace/><hp:fwSpace/></hp:t></hp:run><hp:run charPrIDRef=\"129\"><hp:t> </hp:t></hp:run><hp:run charPrIDRef=\"130\"><hp:t> <hp:fwSpace/></hp:t></hp:run>"
+ },
+ "tableNote": {
+  "pp": "235",
+  "st": "0",
+  "cp": "320",
+  "cpBold": "16"
+ },
+ "caption": {
+  "pp": "24",
+  "st": "24",
+  "cp": "16",
+  "side": "TOP",
+  "width": 8504,
+  "gap": 850
+ },
+ "table": {
+  "bf": "5",
+  "host": {
+   "pp": "142",
+   "cp": "153"
+  },
+  "outMargin": {
+   "l": 141,
+   "r": 141,
+   "t": 141,
+   "b": 141
+  },
+  "inMargin": {
+   "l": 510,
+   "r": 510,
+   "t": 141,
+   "b": 141
+  },
+  "head": {
+   "bf": "6",
+   "pp": "143",
+   "st": "24",
+   "cp": "154",
+   "cpSub": "156",
+   "margin": {
+    "l": 500,
+    "r": 500,
+    "t": 400,
+    "b": 400
+   }
+  },
+  "body": {
+   "bf": [
+    "7",
+    "8"
+   ],
+   "margin": {
+    "l": 500,
+    "r": 500,
+    "t": 350,
+    "b": 350
+   },
+   "text": {
+    "pp": "45",
+    "st": "0",
+    "cp": "158"
+   },
+   "textLeft": {
+    "pp": "239",
+    "st": "0",
+    "cp": "158"
+   },
+   "num": {
+    "pp": "144",
+    "st": "25",
+    "cp": "157"
+   },
+   "rowHead": {
+    "pp": "46",
+    "st": "1",
+    "cp": "42"
+   },
+   "bullet": {
+    "pp": "240",
+    "st": "0",
+    "cp": "158"
+   },
+   "cpBold": "67",
+   "cpSub": "324"
+  }
+ },
+ "figure": {
+  "bf": "9",
+  "cellBf": "11",
+  "inMargin": {
+   "l": 510,
+   "r": 510,
+   "t": 141,
+   "b": 141
+  },
+  "outMargin": {
+   "l": 141,
+   "r": 141,
+   "t": 141,
+   "b": 141
+  },
+  "cellMargin": {
+   "l": 510,
+   "r": 510,
+   "t": 141,
+   "b": 141
+  },
+  "pic": {
+   "pp": "20",
+   "st": "0",
+   "cp": "96"
+  },
+  "caption": {
+   "pp": "24",
+   "st": "24",
+   "cp": "16"
+  },
+  "captionSide": "TOP",
+  "host": {
+   "pp": "51",
+   "cp": "139"
+  }
+ },
+ "box": {
+  "bf": "9",
+  "cellBf": "10",
+  "inMargin": {
+   "l": 510,
+   "r": 510,
+   "t": 141,
+   "b": 141
+  },
+  "cellMargin": {
+   "l": 510,
+   "r": 510,
+   "t": 141,
+   "b": 141
+  },
+  "caption": {
+   "pp": "104",
+   "st": "23",
+   "cp": "20"
+  },
+  "item": {
+   "pp": "157",
+   "st": "0",
+   "cp": "74",
+   "cpBold": "75"
+  },
+  "host": {
+   "pp": "56",
+   "cp": "66"
+  }
+ },
+ "wait": {
+  "bf": "53",
+  "cp": "325"
+ },
+ "added": {
+  "charPr": {
+   "cellSub": "324",
+   "waitText": "325"
+  },
+  "borderFill": {
+   "waitBox": "53"
+  },
+  "paraPr": {
+   "chapterKeep": "236",
+   "sectionKeep": "237",
+   "subheadKeep": "238",
+   "cellTextLeft": "239",
+   "cellBulletLeft": "240"
+  }
+ }
+}

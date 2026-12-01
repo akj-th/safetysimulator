@@ -25,6 +25,7 @@
 | `build-auri-reports.mjs` | `auri-reports` | 보고서 글·표·그림 → `data/stats/auri-reports/<지역>.json` |
 | `shrink-images.mjs` | — | 보고서 원본 그림(`output/auri-img-raw/`) → 1400px JPEG |
 | `build-hwpx-templates.mjs` | — | 한글 내려받기 틀 → `data/hwpx/`(그림만 축소한 AURI 원본) |
+| `build-result-hwpx-template.mjs` | — | AURI 결과보고서 예시안 hwpx(기본 정읍, `docs/02_수신자료/`) → `data/hwpx/result-template.hwpx`(**서식만** — 글·그림 지움, 22KB) + `result-template.json`(장·절·○·-·*·※·표 머리/몸 칸·그림·상자 서식 번호). 결과보고서 탭 "한글(hwpx)" 버튼(`assets/result-hwpx.js`)이 씀. 다른 예시안: `node build-result-hwpx-template.mjs 관악구` |
 | `export-space-risk.mjs` | `space-risk-export` | 연계표(`assets/space-risk.json`) → 엑셀 1개 + CSV 2개(AURI 검토용) |
 | `batch-generate.mjs` | `batch-generate` | 작업표 CSV → 켜 둔 로컬 서버로 개선 이미지 일괄 생성(`--go` 없으면 시험 실행) |
 | `build-zone-stats.mjs` | `zones` | AURI 복합위험지구·세부 구역 SHP(`config/zones.json`) → `data/stats/zones/<지역>.json`(지구·구역별 119 특성 + 자살 사망, 주소·건물명 없음) + `output/zones/` 지번·반복 건물 목록(전달용). 11/24 AURI 최종 지구 41곳을 `district` 로 · 11/25 `pptZones`(PPT 도형 geojson)를 적은 곳은 구역(`zones`)·후보지(`candidates`)도. 시험: `node build-zone-stats.mjs <지역> --zones=<shp> [--district=<shp>] --out=<폴더>` |
@@ -33,6 +34,7 @@
 | `build-palette-v4.mjs` | `palette-v4` | 사업팔레트 v4 PDF(11/24, 325쪽) → `assets/palette-v4.json`(280개 단위사업 · 공간유형 · 설치 단가 · 여건별 총사업비 ①②③ · 유지관리비 · 부록 1 대조) |
 | `build-ppt-zones.mjs` | `ppt-zones` | AURI 위치도 PPT 의 자유형 도형(사업구역 ①② · 후보지 ②③) → 그림 속 지구선·읍면동선에 SHP·행정동 경계를 겹쳐 좌표로 → `data/raw/사업구역_ppt/<지역>.geojson` + 확인 그림 `output/ppt-zones/`. 설정 `config/ppt-zones.json` |
 | `build-council.mjs` | `council` | 이음 「2차 사전진단서(3.2 파트)」 zip(24곳 hwpx) → `data/stats/council/<지역>.json`(지역협의체 표 · 추가 요청 분야) |
+| `build-tf51.mjs` | `tf51` | AURI 결과보고서 hwpx(`config/tf51.json`) 의 <표 5-1>(기존 안전관리계획·유관 사업) → `data/stats/tf51/<지역>.json` — 결과보고서 5.1 그대로 · 5.2 초안 입력 |
 
 ## 점검
 

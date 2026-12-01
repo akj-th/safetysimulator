@@ -108,6 +108,9 @@ const AuriDocMap = (function () {
    *   bbox      {n, s, e, w} — 이 범위에 맞춤 (지자체 전체 지도, 2026-11-04 정호경 요청)
    *   outline   [[위도, 경도, 위도, 경도, …], …] — 지자체 경계 고리(region-bounds.json rings). 회색 실선
    *   pointScale 점 크기 배율 (기본 1 — 지자체 전체처럼 넓은 지도는 작게)
+   *   areas     [{rings:[[경도, 위도], …][], color, width, dash:[7,4], label:'①'}] — 여러 경계를 색·번호와 함께
+   *             (결과보고서 복합위험지구·사업구역·후보지, 2026-12-01). 단순화·모서리 깎기 없이 그대로 그림.
+   *             bbox·focus·boundary 가 없으면 이 경계들에 맞춤
    *
    * 돌려주는 값: { dataUrl, zoom, attribution, baseOk }
    */
@@ -133,6 +136,8 @@ const AuriDocMap = (function () {
             e: o.focus.lng + dLng, w: o.focus.lng - dLng };
     } else if (ring) {
       b = bounds(ring.map((c) => [c[1], c[0]]));   // GeoJSON 은 [경도, 위도]
+    } else if (o.areas && o.areas.length) {
+      b = bounds(o.areas.flatMap((a) => a.rings.flat()).map((c) => [c[1], c[0]]));
     } else if (o.marker) {
       const d = 0.004;
       b = { n: o.marker.lat + d, s: o.marker.lat - d,
@@ -238,6 +243,24 @@ const AuriDocMap = (function () {
       ctx.globalAlpha = isLight(p.color) ? 0.97 : 0.8;
       ctx.fill();
       ctx.globalAlpha = 1;
+    });
+
+    /* ④-1 여러 경계(areas) — 점 위에 선을 얹어 경계가 묻히지 않게. 번호(①②)는 경계 위쪽 가운데에 흰 테두리 글자로 */
+    const kk = W / 1000;
+    (o.areas || []).forEach(function (a) {
+      ctx.beginPath();
+      a.rings.forEach(function (r) { r.forEach(function (c, i) { const X = px(c[0]), Y = py(c[1]); if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y); }); ctx.closePath(); });
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = (a.width || 2) + 2.5; ctx.setLineDash([]); ctx.stroke();   // 흰 바탕선 — 위성·점 위에서도 보이게
+      ctx.strokeStyle = a.color || '#D83D64'; ctx.lineWidth = a.width || 2; ctx.setLineDash(a.dash || []); ctx.stroke(); ctx.setLineDash([]);
+      if (a.label) {
+        const all = a.rings.flat(); let X0 = Infinity, X1 = -Infinity, Y0 = Infinity;
+        all.forEach(function (c) { const X = px(c[0]), Y = py(c[1]); X0 = Math.min(X0, X); X1 = Math.max(X1, X); Y0 = Math.min(Y0, Y); });
+        ctx.font = '700 ' + (22 * kk).toFixed(1) + 'px Pretendard, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 5 * kk;
+        const LX = Math.min(Math.max((X0 + X1) / 2, 16 * kk), W - 16 * kk), LY = Math.max(Y0 - 4 * kk, 26 * kk);
+        ctx.strokeText(a.label, LX, LY); ctx.fillStyle = a.color || '#D83D64'; ctx.fillText(a.label, LX, LY);
+        ctx.textBaseline = 'alphabetic';
+      }
     });
 
     /* ⑤ 진단 지점 — 분홍 점 + 흰 테두리 (2026-11-10 담당자: 십자 표시가 어색함). 색은 앱 메인색 */

@@ -370,5 +370,7 @@
     return null;
   }
 
-  root.AuriHwpx = { build, readZip, writeZip, jpegSize, _scanCh2: scanCh2, _topParas: topParas };
+  /* util — 결과보고서 내려받기(assets/result-hwpx.js, 2026-12-01)가 같은 zip·그림 도우미를 다시 씁니다 */
+  root.AuriHwpx = { build, readZip, writeZip, jpegSize, _scanCh2: scanCh2, _topParas: topParas,
+    util: { esc, blockEnd, topParas, stripLineseg, setAttr, attr, rid, fitSize, sizePic, PIC_TPL } };
 })(typeof window !== 'undefined' ? window : globalThis);

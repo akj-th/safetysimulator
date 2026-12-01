@@ -235,6 +235,8 @@ table.guide .bullet{margin:0 0 3px; padding-left:16px; text-align:left} table.gu
 @media print{ .doc-inline{border-bottom:none} .doc-inline:empty::before{content:''} }
 /* ── 결과보고서 탭 (2026-11-20, assets/result-report.js) ─────────── */
 .rr-wait{border:1px dashed var(--g1); padding:14px 16px; margin:10px 0; font-size:var(--fs-sm); color:var(--g2)}
+.rr-map-grid{display:grid; grid-template-columns:1fr 1fr; gap:0 12px}   /* (참고 1) 후보지 지도 두 장 나란히 */
+.rr-fig-cap{font-size:var(--fs-cap); color:var(--g2); text-align:center; margin:2px 0 0}
 .bullet.rr-sub{margin-left:20px}
 .bullet.rr-sub::before{content:'-'}
 .rr-box{border:1px solid var(--g1); padding:12px 16px; margin:12px 0; font-size:var(--fs-sm)}
@@ -321,6 +323,8 @@ table.guide .bullet{margin:0 0 3px; padding-left:16px; text-align:left} table.gu
       <!-- 한글(hwpx) 내려받기 (2026-10-27): AURI 원본 hwpx 를 틀로 두고 정해진 자리에만 끼워 넣음 — assets/hwpx-export.js.
            사전진단서 탭에서, 틀(data/hwpx/<지역>.hwpx)이 있는 지자체에만 보입니다 -->
       <button class="btn ghost" id="hwpxBtn" onclick="exportHwpx()" hidden title="AURI 사전분석 보고서 원본(한글)에 진단 지점 처방 행과 개선 전/후 그림을 넣어 내려받습니다">한글(HWPX)로 내려받기</button>
+      <!-- 결과보고서 탭 한글(hwpx) 내려받기 (2026-12-01, AURI 요청): 화면 문서를 AURI 예시안 서식(data/hwpx/result-template.hwpx)으로 다시 짬 — assets/result-hwpx.js -->
+      <button class="btn ghost" id="resultHwpxBtn" onclick="exportResultHwpx()" hidden title="결과보고서를 한글(hwpx)로 내려받기 — AURI 예시안 서식">한글(hwpx)</button>
     </div>
   </div>
 
@@ -380,6 +384,7 @@ table.guide .bullet{margin:0 0 3px; padding-left:16px; text-align:left} table.gu
 <script src="assets/dong-hea.js"></script>
 <script src="assets/safety-index.js"></script>
 <script src="assets/hwpx-export.js"></script>
+<script src="assets/result-hwpx.js"></script>
 <script src="assets/result-report.js"></script>
 <script>
 /* ════════════════════════════════════════════════════════════════════
@@ -1525,7 +1530,7 @@ function currentTab() { return DOC_TABS.find((k) => !docEl(k).hidden) || 'b'; }
    관리자가 남의 프로젝트를 열람하거나 공유 거점 프로젝트를 열 때 그 안의 스크립트가 실행되면 안 되기 때문입니다.
    script·iframe 등은 빼고, on… 속성은 이 화면이 원래 넣는 함수 호출 꼴(아래 목록)만 남깁니다. */
 const SAFE_ARG = String.raw`(?:'[\w.\-]*'|this\.value|this\.checked|this|event|\d+)`;
-const SAFE_HANDLER = new RegExp(String.raw`^\s*(?:openMapPick|onPhotoRemove|generateNarrative|onPhotos|onPhotoField|narToggleField|showDoc|exportHwpx|AuriSitePhoto\.setNote|AuriDocEdit\.(?:onInline|onEdit|ask))\(\s*(?:${SAFE_ARG}\s*(?:,\s*${SAFE_ARG}\s*)*)?\)\s*;?\s*$`);
+const SAFE_HANDLER = new RegExp(String.raw`^\s*(?:openMapPick|onPhotoRemove|generateNarrative|onPhotos|onPhotoField|narToggleField|showDoc|exportHwpx|exportResultHwpx|AuriSitePhoto\.setNote|AuriDocEdit\.(?:onInline|onEdit|ask))\(\s*(?:${SAFE_ARG}\s*(?:,\s*${SAFE_ARG}\s*)*)?\)\s*;?\s*$`);
 function cleanSavedHtml(html) {
   const t = document.createElement('template');   // template 안은 실행되지 않습니다(스크립트·이미지 로드 없음)
   t.innerHTML = String(html || '');
@@ -1672,6 +1677,7 @@ function showDoc(which) {
   AuriDocEdit.refresh();
   if (typeof setEditUi === 'function') setEditUi();
   const hb = document.getElementById('hwpxBtn'); if (hb) hb.hidden = !(a && _hwpxIndex && _data && _hwpxIndex[_data.region]);
+  const rb = document.getElementById('resultHwpxBtn'); if (rb) rb.hidden = !e;   // 결과보고서 탭에서만 (2026-12-01)
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1749,6 +1755,37 @@ async function exportHwpx() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     if (out.report.missing.length) alert('한글 파일을 만들었습니다. 다만 아래 자리는 원본에서 찾지 못해 넣지 못했습니다:\n- ' + out.report.missing.join('\n- '));
+  } catch (e) {
+    console.error(e); alert('한글 파일을 만들지 못했습니다: ' + e.message);
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+
+/* ── 결과보고서 탭 → 한글(hwpx) (2026-12-01, AURI 요청) ──────────────
+   화면에 그려진 결과보고서(#docE)를 AURI 예시안(정읍) 서식 틀로 다시 짭니다(assets/result-hwpx.js).
+   틀 = data/hwpx/result-template.hwpx + 서식 번호표 .json (tools/build-result-hwpx-template.mjs).
+   지도는 문서를 띄운 뒤 뒤따라 그려지므로, "그리는 중" 지도가 남아 있으면 최대 30초 기다렸다가 만듭니다
+   (그래도 안 끝난 지도는 한글에서 "[작성 예정]" 칸으로 나옵니다). 수정 모드에서 저장한 글도 화면 그대로 들어갑니다. */
+async function makeResultHwpx(onWait) {
+  const root = document.getElementById('docE');
+  const pending = () => [...root.querySelectorAll('.wait')].some((w) => /그리는 중/.test(w.textContent));
+  for (let t = 0; t < 60 && pending(); t++) { if (onWait) onWait(); await new Promise((r) => setTimeout(r, 500)); }
+  const [tr, mr] = await Promise.all([fetch('data/hwpx/result-template.hwpx'), fetch('data/hwpx/result-template.json')]);
+  if (!tr.ok || !mr.ok) throw new Error('결과보고서 한글 틀을 받지 못했습니다 (' + tr.status + '/' + mr.status + ')');
+  const tpl = new Uint8Array(await tr.arrayBuffer()), map = await mr.json();
+  const out = await AuriResultHwpx.build(root, tpl, map, { title: _data.label + ' 지역 안전진단 결과 보고서(안)' });
+  return Object.assign(out, { name: _data.shortLabel + '_결과보고서(안).hwpx' });
+}
+async function exportResultHwpx() {
+  const btn = document.getElementById('resultHwpxBtn');
+  const label = btn.textContent; btn.disabled = true; btn.textContent = '만드는 중…';
+  try {
+    const out = await makeResultHwpx(() => { btn.textContent = '지도 기다리는 중…'; });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out.bytes], { type: 'application/hwp+zip' }));
+    a.download = out.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    if (out.report.missing.length) alert('한글 파일을 만들었습니다. 다만 아래 그림은 아직 화면에 그려지지 않아 "[작성 예정]" 칸으로 넣었습니다:\n- ' + out.report.missing.join('\n- '));
   } catch (e) {
     console.error(e); alert('한글 파일을 만들지 못했습니다: ' + e.message);
   } finally { btn.disabled = false; btn.textContent = label; }
@@ -2255,13 +2292,14 @@ function renderAll() {
   document.getElementById('docC').innerHTML = guideCard();
   document.getElementById('docD').innerHTML = siteReport();
   { const im = currentSlotImages();   // 결과보고서(안) — 1장은 자료로 자동, 3장 구역 표는 data/stats/zones/<지역>.json 이 있을 때 (2026-11-20)
-    document.getElementById('docE').innerHTML = AuriResultReport.render({ region: _data.region, label: _data.label, data: _data, si: _siRegion, beforeUrl: im.before, afterUrl: im.after }); }
+    /* colors·points: 결과보고서 지도 그림(그림 3-1·참고 1)의 119 출동 점 — 사전진단서 지도와 같은 색·같은 자료 (2026-12-01) */
+    document.getElementById('docE').innerHTML = AuriResultReport.render({ region: _data.region, label: _data.label, data: _data, si: _siRegion, beforeUrl: im.before, afterUrl: im.after, colors: MAP_COLORS, points: catPoints }); }
   DOC_TABS.forEach(applySavedDoc);   // 수정 모드에서 저장한 것이 있으면 그것으로 (처방이 바뀐 수정본이면 탭 맨 위에 알림)
   { const box = document.getElementById('afterStaleDoc'); const html = auriAfterStaleHtml(auriAfterImageStale(_items)); box.innerHTML = html; box.hidden = !html; }
   AuriDocEdit.refresh();
   /* 지도는 타일을 받아야 해서 시간이 걸립니다. 문서를 먼저 띄우고 뒤따라 채웁니다.
      한 번 그린 것은 _mapCache 에 남아 다시 그리지 않습니다. */
-  renderMaps();
+  renderMaps().then(function () { return AuriResultReport.drawMaps(); });   // 결과보고서 지도는 사전진단서 지도 다음에 (2026-12-01)
 }
 
 window.addEventListener('load', async function () {

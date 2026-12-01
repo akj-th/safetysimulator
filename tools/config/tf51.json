@@ -1,0 +1,9 @@
+{
+  "title": "5.1 기존 안전관리계획·유관 사업 검토표(<표 5-1>) — AURI 가 쓴 결과보고서(hwpx)에서 꺼냄 (build-tf51.mjs)",
+  "how": "regions.<slug> = 그 지자체 표 5-1 이 든 AURI hwpx. 새 지자체 보고서(또는 5.1 표만 담은 hwpx)를 받으면 docs/02_수신자료 에 두고 한 줄 추가 → node tools/build-tf51.mjs. 결과 data/stats/tf51/<slug>.json 을 결과보고서 5장이 읽어 표 5-1 을 그대로 싣고 표 5-2 초안을 만듦.",
+  "regions": {
+    "gwanak": { "file": "docs/02_수신자료/20261118_AURI_김가은_결과보고서안_관악구.hwpx", "source": "AURI 결과보고서(안) 예시안 관악구(’26.11.18 김가은)" },
+    "namwon": { "file": "docs/02_수신자료/20261118_AURI_김가은_결과보고서안_남원.hwpx", "source": "AURI 결과보고서(안) 예시안 남원시(’26.11.18 김가은)" },
+    "jeongeup": { "file": "docs/02_수신자료/20261118_AURI_김가은_결과보고서안_정읍.hwpx", "source": "AURI 결과보고서(안) 예시안 정읍시(’26.11.18 김가은)" }
+  }
+}
