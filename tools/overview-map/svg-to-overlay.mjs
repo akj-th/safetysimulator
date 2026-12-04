@@ -193,7 +193,7 @@ for (let n = 1; n <= 12; n++) {
   if (cm) { num = cm[0]; type = first.replace(cm[0], '').trim(); if (!type && texts[1] && !CIRC.includes(texts[1][0])) { type = texts[1]; place = texts[2] || ''; } else place = texts[1] || ''; }
   else { type = first; place = texts[1] || ''; }
   if (!place && texts[2] && type === texts[1]) place = texts[2];
-  boxes.push({ num, type, place });
+  boxes.push({ num, type, place, n });
 }
 
 /* 상자 ↔ 설정 zone (유형+장소 글로) → 항목·아이콘 */
@@ -209,8 +209,9 @@ function zoneFor(box) {
 }
 
 /* ── 조립: 상자 번호 → 번호 원 → 다각형(색 같고 번호 원을 품거나 가장 가까운 것) ── */
+/* 생성본의 상자 순서 = 설정의 사업지 순서. 유형·장소가 같은 사업지가 둘일 때(서천 해수욕장 범죄/자살) 글만 보면 둘 다 첫 번째로 읽혀 내용·색이 바뀌었음 (2026-12-04) */
 const zones = boxes.map(b => {
-  const z = zoneFor(b);
+  const q = (cfg.zones || [])[b.n - 1]; const z = q && norm(q.type) === norm(b.type) && (norm(q.place) === norm(b.place) || !q.place) ? q : zoneFor(b); if (z && !z.place) b.place = '';   // 장소가 비어 있으면(관악) 상자 둘째 줄이 첫 사업이라 장소로 잘못 읽힘
   const items = z ? (z.items || []).map(it => typeof it === 'string' ? { text: it } : { text: it.text, icon: it.icon }) : [];
   const nums = [...b.num].map(ch => String(CIRC.indexOf(ch) + 1));
   const mk = markers.filter(m => nums.includes(m.label));
