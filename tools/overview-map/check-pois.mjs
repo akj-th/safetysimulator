@@ -6,6 +6,7 @@
    affine 의 이동 오차입니다(회전 0 · 축척은 축척 막대값 그대로 두고 c·d 만 보정). 건물 겹침 정합(refit-norot)이
    잘못된 극값에 빠진 지자체(북구 1.3km · 미추홀 0.8km)를 이렇게 잡아냅니다.
 
+   ★ 2026-12-04 부터는 register.mjs 가 대신합니다(이 파일은 확인용으로만 — --write 하지 말 것)
      node tools/overview-map/check-pois.mjs [지역 ...] [--write] [--min=2]
    --write 를 주면 지지 시설 ≥ min(기본 2)인 지자체의 draft.affine5179.c/d 를 보정하고 이전 값을 affine5179_prev2 에 남깁니다.
    ════════════════════════════════════════════════════════════════════ */
@@ -50,8 +51,8 @@ for (const slug of files) {
     const n = norm(p.name); if (n.length < 2 || GENERIC.test(n)) continue;
     const [X, Y] = at(px);
     /* '첫마을 2·3·4·5단지' → 첫마을2단지·첫마을3단지… / '서망항 수협 위판장' → 전체·마지막 낱말 */
-    const variants = new Set([n, n.replace(/초등학교$/, '초교'), n.replace(/중학교$/, '중교')]); const m = p.name.match(/^(.*?)s*([d·]+)(단지|동|차)s*$/); if (m) m[2].split('·').forEach((k) => variants.add(norm(m[1]) + k + m[3]));
-    const words = p.name.replace(/(.*?)/g, '').trim().split(/s+/); if (words.length >= 2) { const last = norm(words[words.length - 1]); if (last.length >= 3 && !GENERIC.test(last)) variants.add(last); }
+    const variants = new Set([n, n.replace(/초등학교$/, '초교'), n.replace(/중학교$/, '중교')]); const m = p.name.match(/^(.*?)\s*([\d·]+)(단지|동|차)\s*$/); if (m) m[2].split('·').forEach((k) => variants.add(norm(m[1]) + k + m[3]));
+    const words = p.name.replace(/\(.*?\)/g, '').trim().split(/\s+/); if (words.length >= 2) { const last = norm(words[words.length - 1]); if (last.length >= 3 && !GENERIC.test(last)) variants.add(last); }
     const head = n.slice(0, 2), tail = n.slice(-2);   // '안덕면보건지소' ↔ '안덕보건지소' 처럼 가운데가 다른 이름
     const cands = B.filter((b) => !(/교회$/.test(b.n) && !/교회$/.test(n)) && !(/정류장$/.test(b.n) && !/정류장$/.test(n)) && ([...variants].some((v) => b.n.includes(v) || (v.length >= 4 && v.includes(b.n) && b.n.length >= 3)) || (n.length >= 5 && b.n.length >= 5 && b.n.startsWith(head) && b.n.endsWith(tail))) && Math.hypot(b.x - X, b.y - Y) <= SEARCH);
     for (const b of cands) votes.push({ poi: p.name, v: [b.x - X, b.y - Y], bname: b.name });

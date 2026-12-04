@@ -69,8 +69,10 @@ const boxes = SH.shapes.filter(s => s.kind === 'box').map(s => {
   else if (lines[i] && /^\(/.test(lines[i])) { place += ' ' + lines[i].replace(/[()]/g, '').trim(); i++; }
   const its = lines.slice(i).map(t => t.replace(/^[-–·•▪]\s*/, '').trim()).filter(t => t && !/^\($/.test(t));
   /* 항목 줄 중 "○○형 (장소)" 꼴 소제목은 뺌 (서천 ① 상자 안에 소제목이 한 줄 더 들어 있음) */
-  const its2 = its.filter(t => !/^[가-힣·/]+형\s*[(（]/.test(t) && !/^[가-힣·/]+형$/.test(t));
-  return { nums, title, place, items: its2, box: s };
+  const its2 = its.filter(t => /^지능형/.test(t) || !/^[가-힣·/]+형\s*[(（]/.test(t) && !/^[가-힣·/]+형$/.test(t));
+  /* 괄호로 시작하거나 앞 줄이 '및'으로 끝나는 줄은 앞 항목에 이어 붙임 (2026-12-04 — 전에는 "(CU·GS25·세븐일레븐)" 이 따로 한 항목이 됐음) */
+  const its3 = []; for (const t of its2) { const p = its3[its3.length - 1]; if (p && (/^[(（]/.test(t) || /(및|·|,)$/.test(p) || t.length <= 3)) its3[its3.length - 1] = p + ' ' + t; else its3.push(t); }
+  return { nums, title, place, items: its3, box: s };
 });
 /* 번호 없는 상자 → ① 지시선: 선 도형(이름 "연결선…" 또는 글 없는 line/직선)의 한쪽 끝이 상자 테두리, 다른 끝이 번호 원 근처 */
 const lines = SH.shapes.filter(s => (s.kind === 'other' || s.kind === 'zone') && !s.text.length && (s.prst === 'line' || s.prst === 'straightConnector1' || s.prst === 'bentConnector3' || /연결선|직선 연결선|꺾인 연결선/.test(s.name)));
@@ -198,7 +200,7 @@ const cfg = {
   region: slug, title: `${name3} 중점관리분야 맞춤형 사업 종합도`, subtitle,
   sdm: String(ARGS.sdm).includes(',') ? String(ARGS.sdm).split(',') : String(ARGS.sdm), survey: `data/raw/gis_0901/최종 조사지/${slug}_OverlapUnion_1.shp`,
   frame: af ? frameFor(af, { zoomOut: ARGS.zoomOut ? +ARGS.zoomOut : 1, offset: ARGS.offset ? String(ARGS.offset).split(',').map(Number) : [0, 0] }) : { width: 1920, height: 1080, widthMeters: 3000, offset: [0, 0], zoom: 17 },
-  draft: { file: path.relative(ROOT, path.resolve(String(ARGS.png))).replace(/\\/g, '/'), width: SH.pngW, height: Math.round(SH.pngW * SH.slide.cy / SH.slide.cx), affine5179: af ? { a: af.a, b: af.b, c: af.c, d: af.d } : undefined, note: af ? (af.note || '자동 정합') : '정합 안 됨', pptx: path.relative(ROOT, PP).replace(/\\/g, '/') },
+  draft: { file: path.relative(ROOT, path.resolve(String(ARGS.png))).replace(/\\/g, '/'), width: SH.pngW, height: SH.pngH || Math.round(SH.pngW * SH.slide.cy / SH.slide.cx), affine5179: af ? { a: af.a, b: af.b, c: af.c, d: af.d } : undefined, note: af ? (af.note || '자동 정합') : '정합 안 됨', pptx: path.relative(ROOT, PP).replace(/\\/g, '/') },
   style, risk: RISKCFG,
   labels: [],
   zones, pois, routes: [],

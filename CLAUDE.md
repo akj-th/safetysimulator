@@ -148,7 +148,7 @@ AI 모델: 진단·재판독·의견 초안 `claude-opus-5`(adaptive thinking) �
 | `stats/auri-reports/` | AURI 사전분석 보고서 41곳(전체본 4 · 약식본 37) 글·표·그림 | `build-auri-reports.mjs` · `shrink-images.mjs` |
 | `dong/` | 동별 HEA(행정동) | `build-dong-hea.mjs` |
 | `heatmap/` | 분야별 커널밀도 PNG(중점 분야) | `build-heatmap.mjs --focus` |
-| `overview/` | 종합도 JPG · 웹 오버레이 JSON(41곳 — 남원·밀양 11/09) | `tools/overview-map/` |
+| `overview/` | 종합도 JPG · 웹 오버레이 JSON(41곳 — **12/04 전수 대조 뒤 다시 그림**) | `tools/overview-map/` |
 | `hwpx/` | 한글 내려받기 틀(AURI 원본, 그림만 축소) · `result-template.*`(결과보고서 — 예시안에서 **서식만**, 본문 글·그림·작성자 없음 22KB) | `build-hwpx-templates.mjs` · `build-result-hwpx-template.mjs` |
 
 ### 커밋하지 않는 것 (내 컴퓨터에만)
@@ -190,7 +190,7 @@ AI 모델: 진단·재판독·의견 초안 `claude-opus-5`(adaptive thinking) �
 | `npm run council` (`-- --only=<지역>`) | 이음 2차 사전진단서 zip(docs/02_수신자료) → `data/stats/council/` | 새 3.2 파트가 오면 |
 | `npm run tf51` (`-- --only=<지역>`) | AURI 결과보고서 hwpx(`config/tf51.json`)의 <표 5-1> → `data/stats/tf51/` | AURI 가 지역별 5.1 표(또는 그 표가 든 보고서)를 주면 — `tf51.json` 에 한 줄 |
 | `npm run result-hwpx-template` (`-- 관악구`·`남원`) | AURI 결과보고서 예시안(기본 정읍, `docs/02_수신자료/`)에서 서식만 → `data/hwpx/result-template.hwpx` + `.json` (본문 글이 남으면 멈춤) | 예시안 서식이 바뀌면 |
-| 종합도 | `run-pptx-region` → `refit-norot` → **`check-pois --write`(필수)** → `reframe` → build → `export-jpg` → `overlay` | 자세히 notes/09 |
+| 종합도 | `pptx-extract <폴더> <최종 PNG>` → `compose-auto` → **AURI 그림에 겹쳐 눈 확인** → `register --write`(정합) → `reframe --write` → build → `export-jpg` → `overlay` | 자세히 notes/09 맨 아래(12/04) |
 
 로컬 서버: `cd server && npm install && npm start` → http://localhost:8787. `server/.env` 에 API 키(비밀 — 읽지도 커밋하지도 말 것)와 `AUTH_MODE=off`. 일괄 시험은 `DAILY_LIMIT=1000 HOURLY_LIMIT_PER_IP=1000` 으로.
 
@@ -218,7 +218,7 @@ AI 모델: 진단·재판독·의견 초안 `claude-opus-5`(adaptive thinking) �
 - **이미지 모델**: 목록은 `server.js IMAGE_MODELS` 한 곳(화면은 `/api/models` 로 받음, 키 없는 제공사는 안 보임). GPT Image 2 계열에는 `input_fidelity` 를 보내지 않음(오류). OpenAI 는 조직 인증이 있어야 이미지 모델이 열림(403).
 - **법령**은 `server/legal.js` 에서 `verified: true` 인 것만 AI 지시문에. 조례는 지자체별 확인 전까지 인용 제외.
 - 디자인: 색은 메인 `#D83D64` · 대조 `#2793C9` · 무채색만, 카드·박스·그림자 금지, 모서리 0, 글자 크기는 `--fs-*` 토큰만(자세히 notes/08). 로고를 바꾸면 `AURI_BRAND_LOGO` 와 `--logo-h` 를 함께.
-- **종합도**: 정합(refit) 뒤 `check-pois --write` 필수. 생성기는 `_종합도.svg` 만 덮어쓰고 담당자 수정본(`_종합도_최종.svg`)은 그대로. SVG 를 다시 만들면 `export-jpg` · `overlay` 도.
+- **종합도**: 정합은 `register.mjs`(12/04 — refit·check-pois 대신). AURI PNG 는 슬라이드의 **잘라 낸 범위**라 `pptx-extract` 에 PNG 파일을 줘야 좌표가 맞음. 완전히 같은 지역은 한 도형(앞 번호 색)에 번호 원 여러 개 · 거점은 안 그림(12/04 담당자). 생성기는 `_종합도.svg` 만 덮어쓰고 담당자 수정본(`_종합도_최종.svg`)은 그대로. SVG 를 다시 만들면 `export-jpg` · `overlay` 도.
 
 ## 10. 보안 · 개인정보
 
@@ -248,7 +248,7 @@ AI 모델: 진단·재판독·의견 초안 `claude-opus-5`(adaptive thinking) �
 1. **렌더 재배포** (담당자) — 11/09 첫 배포 뒤 콘솔로 받은 거점 보정 20 · 공유 프로젝트 8 을 보니 거점이 다시 뽑혀 엉뚱한 거점에 붙어 있었음 → 손댄 거점 23곳을 글자 고정(`hotspot-pins.json`)해 옛 자리·옛 글자로 되돌림. **다시 배포하면 DB 는 손대지 않고 제자리**. 사천 A(배포 뒤 새 A 를 옮긴 것으로 보임)는 고정 안 함. 정호경 후속 보고 메일은 보냄(10/27) → 다음은 **스케치 → AI 입력 시도**(담당자가 후속으로 해 봄).
    **AURI 11/4 요청 3건**(정호경 — `docs/02_수신자료/20261104_AURI_정호경_시뮬레이터개선문의_메일.txt`, 회신 초안 `docs/04_발신자료/20261105_AKJ_정호경_개선문의회신_메일초안.md`): ① 진단서 분야별 지도 지자체 전체 → **11/09 됨**(사전진단서 2장 분야마다 `map-all-<분야>`, 거점 확대 지도는 그대로) ② 분야 색 AURI 7색(화재 갈색) → **11/09 됨**(1단계·오버레이·문서·히트맵. 종합도 SVG·JPG 39곳은 다시 그리기 전까지 화재 남색) ③ 대구 중구·밀양 지도 4장 품질 개선 → 11/09 정호경 답장 "1·2 부터, 3 은 내부 정리 뒤 전달" — 그림이 오면 작업. 담당자 11/09 회신 메일 보냄.
 2. **AURI 자료 재요청 메일** — 10/30 보냄. 같은 날 김가은 연구원 회신: 남원·밀양 보고서 송부(반영 끝), 나머지는 원내 협의 뒤 정리해 회신.
-   **남원·밀양 종합도 — 11/09 만듦**(41/41). 밀양은 AURI 지도의 축척 막대가 실제와 약 14% 달라 두 운동장 건물로 다시 맞춤(notes/09) · 밀양 ⑥ 구역이 설명 상자에 가려지던 것은 생성기를 고쳐 해결(상자가 넘치면 반대쪽 열 빈자리로). 화재 색: 화재가 든 12곳 다시 그림(나머지 27곳은 화재 없음).
+   **남원·밀양 종합도 — 11/09 만듦**(41/41). (밀양 축척 막대가 14% 다르다고 적었던 것은 우리 좌표 배율 오류 — 12/04 정정) · 밀양 ⑥ 구역이 설명 상자에 가려지던 것은 생성기를 고쳐 해결(상자가 넘치면 반대쪽 열 빈자리로). 화재 색: 화재가 든 12곳 다시 그림(나머지 27곳은 화재 없음).
 3. **가중 HEA — 11/09 결정: 지표 없는 칸은 비움**(5번 표). `build-field-survey` 다시 — 복합위험지구 41곳 일치 그대로. 동별 HEA 점수가 하나도 없는 지자체 6곳(청송·장흥·고흥·밀양·태백·영도)은 첫 화면 행정동별 위험도를 119 출동 건수 + 현장평가로 그림.
 4. **중점관리분야 확정본 + 5개년 등급표 — 11/09 반영 끝**(담당자 "슛"). 41곳 AURI 지정 · 등급 5개년 · 가중치 5년 평균 · `verify` 336건 오류 0 · 기록 notes/04 11/09.
    남은 것: AURI 답(영도구 ① 범죄 ↔ 감염병 바뀜 의심 · 기준상 빠진 8건 · 총괄표 138 ≠ 129 — 11/5 회신 초안에 넣어 둠) → 오면 `focus-override.json` 만 고치고 `focus-all` · `heatmap -- --focus` · `verify`.

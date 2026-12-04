@@ -12,6 +12,7 @@
         상자에 가리는 지명은 뺌(미성동).
 
    이 파일은 순수 계산만 합니다(픽셀 단위). SVG 는 build-overview-map.mjs 가 그립니다.
+   2026-12-04: ①(구역 모양)·②(열 배치)를 다시 썼습니다 — 조각별 모양, 같은 지역 묶기, 바닥 상자 없앰(각 함수 주석).
    켜는 법: regions/<지역>.json 의 "style": {"v3": true} 또는 --v3.
    ════════════════════════════════════════════════════════════════════ */
 
@@ -122,13 +123,14 @@ export const ringArea = (r) => { let s = 0; for (let i = 0; i < r.length; i++) {
 export const centroidOf = (rings) => { let sx = 0, sy = 0, n = 0; for (const r of rings) for (const p of r) { sx += p[0]; sy += p[1]; n++; } return n ? [sx / n, sy / n] : [0, 0]; };
 export const pointIn = (pt, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 
-/* ── ① 구역을 도로 블록으로 다시 그리기 ───────────────────────────── */
-/**
- * @param zones  [{ rings:[px ring…], markers:[px…], pois:[px…] }]
- * @param base   { roads:[px ring…], water:[px ring…], land:[px ring…] (비면 전부 육지) }
- * @param opt    { g:2, minRatio:.35, maxMul:3, dilatePx:7, simplifyPx:3, minPartRatio:.08 }
- * @returns      zones 와 같은 길이 [{ rings, fitted:boolean, note }]
- */
+/* ── ① 구역 모양 (2026-12-04 다시 씀) ─────────────────────────────────
+   AURI 다각형 하나 = 조각(part) 하나. 조각마다 따로 모양을 잡습니다(전에는 사업지 단위로 묶어 작은 조각이 빠졌음).
+     · 도로로 둘러싸인 블록을 절반 이상 덮으면 블록 전체
+     · 큰 블록의 일부만 덮으면 그 안의 건물 무리·경지(논밭 필지)를 따라 — 둘 다 없으면 다각형 그대로
+     · 물 위가 절반을 넘으면: 교량이면 도로 폭, 방파제·부두면 뭍 모양, 항만이면 해안선에 맞춘 수면
+     · 하천 둔치(하천경계 안쪽의 뭍)는 시가지와 따로 세어 둔치 공원이 둔치 모양대로 나오게
+     · 교차로형은 도로 십자, 아주 작은 원(학교·병원 표시)은 그 점이 든 블록
+   서로 같은 지역을 가리키는 조각(겹침 비율 sameIoU 이상)은 하나로 묶어 한 번만 그립니다 — 색은 번호가 가장 앞선 사업지. */
 function erode(grid, mask, r) { const n = mask.length; const inv = new Uint8Array(n); for (let c = 0; c < n; c++) inv[c] = mask[c] ? 0 : 1; const d = dilate(grid, inv, r); const out = new Uint8Array(n); for (let c = 0; c < n; c++) out[c] = d[c] ? 0 : 1; return out; }
 function maskToRings(grid, m, simplifyFn, tol, minPartRatio) {
   let rings = traceRings(grid, m).map(r => simplifyFn ? simplifyFn(r, tol) : r).filter(r => r.length >= 3);
@@ -137,74 +139,84 @@ function maskToRings(grid, m, simplifyFn, tol, minPartRatio) {
   rings = rings.filter(r => ringArea(r) >= (minPartRatio ?? 0.08) * maxA);
   return rings.filter(r => !rings.some(o => o !== r && ringArea(o) > ringArea(r) && pointIn(r[0], o)));   // 구멍(안쪽 링)은 버림
 }
-/**
- * zones[i].kind === 'intersection' 이면 교차로형: 중심 반경 crossR 안의 도로를 양옆으로 넓혀 십자 모양.
- * opt.closePx: 이보다 좁은 길은 블록 경계로 치지 않음(골목으로 나뉜 블록을 큰 가구 단위로 합침).
- * 블록은 가장 많이 덮는 사업지 하나에만 갑니다(구역이 서로 겹치지 않게).
- */
-export function fitZonesToBlocks(W, H, zones, base, opt = {}, simplifyFn) {
-  const g = opt.g || 2, grid = makeGrid(W, H, g); const n = grid.GW * grid.GH;
-  const roadMask = new Uint8Array(n); fillRings(grid, base.roads || [], roadMask, 1);
-  let blocked = new Uint8Array(roadMask);
-  fillRings(grid, base.water || [], blocked, 1);
-  if (base.land && base.land.length) { const land = new Uint8Array(n); fillRings(grid, base.land, land, 1); for (let c = 0; c < n; c++) if (!land[c]) blocked[c] = 1; }
-  const cr = Math.round((opt.closePx ?? 0) / g);
-  if (cr > 0) blocked = dilate(grid, erode(grid, blocked, cr), cr);     // 열림: 좁은 길 제거
-  const free = new Uint8Array(n); for (let c = 0; c < n; c++) free[c] = blocked[c] ? 0 : 1;
-  const comp = components(grid, free);
-  if (opt.debug) { const big = [...comp.area].map((a, i) => [i, a]).slice(1).sort((a, b) => b[1] - a[1]).slice(0, 6); console.log('    블록 ' + comp.count + '개 · 큰 것 ' + big.map(b => b[1]).join(',') + ' 칸 · 열림 r=' + cr); }
-  const minRatio = opt.minRatio ?? 0.35, maxMul = opt.maxMul ?? 3, dil = Math.max(1, Math.round((opt.dilatePx ?? 7) / g)), tol = opt.simplifyPx ?? 3;
-
-  /* 1) 사업지마다 블록별 덮는 칸 수 */
-  const per = zones.map((z) => {
-    if (!z.rings.length) return null;
-    const pm = new Uint8Array(n); fillRings(grid, z.rings, pm, 1);
-    const cnt = new Map(); let polyCells = 0;
-    for (let c = 0; c < n; c++) if (pm[c]) { polyCells++; const l = comp.labels[c]; if (l) cnt.set(l, (cnt.get(l) || 0) + 1); }
-    const want = new Set();
-    /* 아주 큰 다각형(아파트 단지 하나가 아니라 동네 전체를 둘러친 것)은 기준점(번호 원·시설) 반경 안 블록만 — 담당자 수정본의 '단지 단위' 해석 */
-    const big = polyCells * g * g > (opt.bigPolyPx ?? 60000);
-    const anchors = [...(z.markers || []), ...(z.pois || [])];
-    const near = (l) => { if (!big || !anchors.length) return true; let sx = 0, sy = 0, k = 0; for (let c = 0; c < n; c++) if (comp.labels[c] === l) { sx += (c % grid.GW) * g; sy += ((c / grid.GW) | 0) * g; k++; } const cx = sx / k, cy = sy / k; return anchors.some(a => Math.hypot(a[0] - cx, a[1] - cy) <= (opt.bigRadiusPx ?? 180)); };
-    for (const [l, k] of cnt) { if (k / comp.area[l] >= minRatio && comp.area[l] <= maxMul * Math.max(polyCells, 1) && near(l)) want.add(l); }
-    for (const p of [...(z.markers || []), ...(z.pois || [])]) {
-      const i = Math.floor(p[0] / g), j = Math.floor(p[1] / g); if (i < 0 || j < 0 || i >= grid.GW || j >= grid.GH) continue;
-      const l = comp.labels[j * grid.GW + i]; if (l && comp.area[l] <= maxMul * Math.max(polyCells, 1) && (cnt.get(l) || 0) / comp.area[l] >= (opt.minRatioPoi ?? 0.15)) want.add(l);
-    }
-    if (opt.debug) console.log('    후보 ' + [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([l, k]) => k + '/' + comp.area[l]).join(' ') + ' (poly ' + polyCells + ')');
-    const anchored = new Set(); for (const p of anchors) { const i = Math.floor(p[0] / g), j = Math.floor(p[1] / g); if (i >= 0 && j >= 0 && i < grid.GW && j < grid.GH) { const l = comp.labels[j * grid.GW + i]; if (l && want.has(l)) anchored.add(l); } }
-    return { cnt, polyCells, want, anchored };
-  });
-  /* 2) 블록은 비율이 가장 높은 사업지 하나에만 */
-  const owner = new Map();
-  per.forEach((p, zi) => { if (!p) return; for (const l of p.want) { const r = p.cnt.get(l) / comp.area[l]; const o = owner.get(l); const an = p.anchored.has(l), oan = o && per[o.zi].anchored.has(l); const better = !o || (an && !oan) || (an === oan && (r >= 0.5 && o.r >= 0.5 ? p.polyCells < per[o.zi].polyCells : r > o.r)); if (better) owner.set(l, { zi, r }); } });
-
-  return zones.map((z, zi) => {
-    const p = per[zi];
-    if (!p) return { rings: [], fitted: false, note: '다각형 없음' };
-    if (z.kind === 'intersection') {
-      const c0 = z.markers && z.markers[0] ? z.markers[0] : centroidOf(z.rings);
-      const R = Math.round((opt.crossR ?? 60) / g), ci = Math.round(c0[0] / g), cj = Math.round(c0[1] / g);
-      const circ = new Uint8Array(n); for (let j = Math.max(0, cj - R); j <= Math.min(grid.GH - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(grid.GW - 1, ci + R); i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= R * R) circ[j * grid.GW + i] = 1;
-      const rc = new Uint8Array(n); for (let c = 0; c < n; c++) rc[c] = circ[c] && roadMask[c] ? 1 : 0;
-      let m = dilate(grid, rc, Math.round((opt.crossArm ?? 20) / g));
-      const circ2 = dilate(grid, circ, Math.round(10 / g)); for (let c = 0; c < n; c++) if (!circ2[c]) m[c] = 0;
-      if (!m.some(v => v)) return { rings: z.rings, fitted: false, note: '교차로 주변에 도로 없음' };
-      return { rings: maskToRings(grid, fillHoles(grid, m), simplifyFn, tol, 0.3), fitted: true, note: '교차로형 — 도로 십자' };
-    }
-    const picked = [...p.want].filter(l => owner.get(l).zi === zi);
-    let sum = 0; for (const l of picked) sum += comp.area[l];
-    if (!picked.length || sum < (opt.minCover ?? 0.3) * p.polyCells) return { rings: z.rings, fitted: false, note: `블록 못 찾음 (덮음 ${p.polyCells ? Math.round(sum / p.polyCells * 100) : 0}%)` };
-    const ps = new Set(picked);
-    let m = new Uint8Array(n); for (let c = 0; c < n; c++) if (ps.has(comp.labels[c])) m[c] = 1;
-    const sr = Math.round((opt.smoothPx ?? 24) / g);                 // 닫힘: 골목·틈을 메워 큰 가구 모양으로
-    if (sr > 0) m = erode(grid, dilate(grid, m, sr), sr);
-    m = fillHoles(grid, dilate(grid, m, dil));
-    return { rings: maskToRings(grid, m, simplifyFn, tol, opt.minPartRatio), fitted: true, note: `블록 ${picked.length}개 · 원 다각형 대비 ${Math.round(sum / p.polyCells * 100)}%` };
-  });
+const bboxOf = (ring) => { const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+/** 바탕 격자: 도로·물·둔치·건물·경지 + 블록(연결 성분) */
+export function makeBase(W, H, base, g = 2) {
+  const grid = makeGrid(W, H, g), n = grid.GW * grid.GH; const M = (rings) => { const m = new Uint8Array(n); fillRings(grid, rings || [], m, 1); return m; };
+  const road = M(base.roads), stream = M(base.stream), river = M(base.river), lake = M(base.lake), bldg = M(base.buildings), hasLand = !!(base.land && base.land.length), land = hasLand ? M(base.land) : new Uint8Array(n).fill(1);
+  const hasStream = stream.some(v => v); const water = new Uint8Array(n), flood = new Uint8Array(n), fLand = new Uint8Array(n), fFlood = new Uint8Array(n);
+  for (let c = 0; c < n; c++) { water[c] = lake[c] || stream[c] || !land[c] || (river[c] && !hasStream) ? 1 : 0; flood[c] = river[c] && !water[c] ? 1 : 0; const fr = !road[c] && !water[c]; fLand[c] = fr && !flood[c] ? 1 : 0; fFlood[c] = fr && flood[c] ? 1 : 0; }
+  const A = components(grid, fLand), B = components(grid, fFlood); const labels = A.labels, area = [...A.area]; for (let c = 0; c < n; c++) if (B.labels[c]) labels[c] = B.labels[c] + A.count; for (let k = 1; k <= B.count; k++) area.push(B.area[k]);
+  return { grid, n, road, water, flood, land, lake, river, stream, bldg, farms: base.farms || [], labels, area };
+}
+/** 조각 하나의 모양. opt: { kind:'blocks'|'intersection', keep, simplify } → { rings, note } */
+export function fitPart(B, ring, opt = {}) {
+  const { grid, n } = B, g = grid.g, px = (v) => Math.max(1, Math.round(v / g)); const pm = fillRings(grid, [ring], new Uint8Array(n), 1); const bb = bboxOf(ring), cen = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+  let cells = 0, wat = 0, rw = 0; const cnt = new Map(); for (let c = 0; c < n; c++) if (pm[c]) { cells++; if (B.road[c] && B.water[c]) rw++; if (B.water[c]) wat++; const l = B.labels[c]; if (l) cnt.set(l, (cnt.get(l) || 0) + 1); }
+  if (opt.keep || !cells) return { rings: [ring], note: opt.keep ? '원 다각형 유지' : '화면 밖' };
+  const done = (m, note, o = {}) => { m = fillHoles(grid, m); if (o.dil) m = dilate(grid, m, px(o.dil)); const rings = maskToRings(grid, m, opt.simplify, o.tol ?? 2.6, o.min ?? 0.12); let k = 0; for (let c = 0; c < n; c++) k += m[c]; return rings.length ? { rings, note: `${note} · 원 다각형 대비 ${Math.round(k / cells * 100)}%` } : { rings: [ring], note: note + ' 실패 → 원 다각형' }; };
+  const near = dilate(grid, pm, px(opt.reachPx ?? 34));
+  if (opt.kind === 'intersection') {
+    const R = px(Math.max(34, Math.min(80, (bb[2] - bb[0] + bb[3] - bb[1]) / 4 * 1.25))), ci = Math.round(cen[0] / g), cj = Math.round(cen[1] / g); const rc = new Uint8Array(n); let any = 0;
+    for (let j = Math.max(0, cj - R); j <= Math.min(grid.GH - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(grid.GW - 1, ci + R); i++) if ((i - ci) ** 2 + (j - cj) ** 2 <= R * R && B.road[j * grid.GW + i]) { rc[j * grid.GW + i] = 1; any++; }
+    if (any > R * R * 0.08) { let m = dilate(grid, rc, px(13)); for (let j = 0; j < grid.GH; j++) for (let i = 0; i < grid.GW; i++) if (m[j * grid.GW + i] && (i - ci) ** 2 + (j - cj) ** 2 > (R + 4) ** 2) m[j * grid.GW + i] = 0; m = erode(grid, dilate(grid, m, px(10)), px(10)); return done(m, '교차로 — 도로 십자', { min: 0.3 }); }
+    return { rings: [ring], note: '교차로 주변에 도로 없음 → 원 다각형' };
+  }
+  /* 길·복개천을 따라 그은 길쭉한 구역(중앙대로·심곡천) → 그 길·하천의 폭대로 */
+  { let per = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) per += Math.hypot(ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]); const slim = 4 * Math.PI * ringArea(ring) / (per * per); let lin = 0; for (let c = 0; c < n; c++) if (pm[c] && (B.road[c] || B.water[c])) lin++;
+    if (slim < 0.36 && lin / cells >= 0.42 && wat / cells < 0.85) { const nr = dilate(grid, pm, px(7)), m = new Uint8Array(n); for (let c = 0; c < n; c++) m[c] = nr[c] && (B.road[c] || B.water[c]) ? 1 : 0; const q = dilate(grid, erode(grid, erode(grid, dilate(grid, m, px(7)), px(7)), px(4)), px(6)); return done(q, '길·하천 폭', { min: 0.3 }); } }
+  if (wat / cells > 0.5) {
+    if (rw / cells > 0.1) { const m = new Uint8Array(n); for (let c = 0; c < n; c++) m[c] = near[c] && B.road[c] && (pm[c] || B.water[c]) ? 1 : 0; return done(erode(grid, dilate(grid, m, px(12)), px(8)), '교량 — 도로 폭', { min: 0.25 }); }
+    /* 저수지·하천(뭍 안의 물) — 물가 선대로. 하천은 둔치까지 */
+    let inl = 0, lk = 0; for (let c = 0; c < n; c++) if (pm[c] && B.water[c] && B.land[c]) { inl++; if (B.lake[c]) lk++; }
+    if (inl / wat > 0.6) { const z = new Uint8Array(n); for (let c = 0; c < n; c++) z[c] = pm[c] && (B.water[c] || B.flood[c] || B.river[c]) ? 1 : 0; return done(erode(grid, dilate(grid, z, px(14)), px(8)), lk / inl > 0.5 ? '저수지 — 물가 선' : '하천 — 물가·둔치 선', { min: 0.2 }); }
+    const m = new Uint8Array(n); let lc = 0; for (let c = 0; c < n; c++) if (pm[c] && !B.water[c]) lc++;
+    if (lc / cells > 0.16) { for (let c = 0; c < n; c++) m[c] = near[c] && !B.water[c] && pm[c] ? 1 : 0; return done(erode(grid, dilate(grid, m, px(14)), px(7)), '방파제·부두 — 뭍 모양', { min: 0.1 }); }
+    for (let c = 0; c < n; c++) m[c] = pm[c] && B.water[c] ? 1 : 0; return done(m, '수면 — 해안선에 맞춤', { min: 0.2 });
+  }
+  /* 블록 */
+  const m = new Uint8Array(n); const whole = new Set(), partial = new Set(); let wc = 0;
+  for (const [l, k] of cnt) { const r = k / B.area[l]; if (r >= (opt.minRatio ?? 0.5)) { whole.add(l); wc += B.area[l]; } else if (k >= 0.06 * cells) partial.add(l); }
+  const small = Math.max(bb[2] - bb[0], bb[3] - bb[1]) < 70;
+  if (small && !whole.size) { const l = B.labels[Math.floor(cen[1] / g) * grid.GW + Math.floor(cen[0] / g)]; if (l && B.area[l] <= Math.max(5 * cells, 5200 / (g * g))) { for (let c = 0; c < n; c++) m[c] = B.labels[c] === l ? 1 : 0; return done(erode(grid, dilate(grid, m, px(6)), px(6)), '작은 표시 → 그 자리 블록', { dil: 4 }); } }
+  const inPart = new Uint8Array(n); if (partial.size) for (let c = 0; c < n; c++) if (pm[c] && partial.has(B.labels[c])) inPart[c] = 1;
+  if (partial.size) {
+    /* 건물 무리: 다각형 안에 절반 넘게 든 건물 → 넓혀 잇고 되깎음 · 경지: 절반 넘게 덮인 필지 전체 */
+    const seed = new Uint8Array(n); let sc = 0, pc = 0; const comp = components(grid, B.bldg); const hit = new Map(); for (let c = 0; c < n; c++) { if (inPart[c]) pc++; if (comp.labels[c] && pm[c]) hit.set(comp.labels[c], (hit.get(comp.labels[c]) || 0) + 1); }
+    for (let c = 0; c < n; c++) { const l = comp.labels[c]; if (l && partial.has(B.labels[c]) && hit.get(l) / comp.area[l] >= 0.5) { seed[c] = 1; sc++; } }
+    const cl = px(opt.clusterPx ?? 20); let sh = sc ? erode(grid, dilate(grid, seed, cl), px((opt.clusterPx ?? 20) * 0.55)) : new Uint8Array(n);
+    for (const r of B.farms) { const fb = bboxOf(r); if (fb[2] < bb[0] || fb[0] > bb[2] || fb[3] < bb[1] || fb[1] > bb[3]) continue; const fm = fillRings(grid, [r], new Uint8Array(n), 1); let a = 0, b = 0; for (let c = 0; c < n; c++) if (fm[c]) { a++; if (pm[c]) b++; } if (a && b / a >= 0.5) for (let c = 0; c < n; c++) if (fm[c]) sh[c] = 1; }
+    let cov = 0; for (let c = 0; c < n; c++) if (inPart[c] && sh[c]) cov++;
+    const use = cov >= (opt.minCluster ?? 0.45) * pc; for (let c = 0; c < n; c++) if (use ? (sh[c] && near[c] && !B.water[c]) : inPart[c]) m[c] = 1;
+    opt._part = use ? '건물·경지 무리' : '다각형 경계';
+  }
+  for (let c = 0; c < n; c++) if (whole.has(B.labels[c])) m[c] = 1;
+  const sr = px(opt.smoothPx ?? 18); let q = erode(grid, dilate(grid, m, sr), sr); for (let c = 0; c < n; c++) if (q[c] && !m[c] && !near[c]) q[c] = 0;   // 골목을 메워 이음
+  q = dilate(grid, erode(grid, q, px(5)), px(5));                                                                                                     // 실오라기 제거
+  let a = 0, inter = 0; for (let c = 0; c < n; c++) { if (q[c]) { a++; if (pm[c]) inter++; } } const iou = inter / (a + cells - inter);
+  if (iou < (opt.minIoU ?? 0.36)) {
+    /* 큰 블록 안의 작은 구역 — 다각형에 절반 넘게 든 건물들을 묶은 모양, 건물이 거의 없으면 다각형에서 길·물만 뺌 */
+    const comp = components(grid, B.bldg), hit = new Map(); for (let c = 0; c < n; c++) if (comp.labels[c] && pm[c]) hit.set(comp.labels[c], (hit.get(comp.labels[c]) || 0) + 1); const z = new Uint8Array(n); let sc = 0; for (let c = 0; c < n; c++) { const l = comp.labels[c]; if (l && hit.get(l) / comp.area[l] >= 0.5) { z[c] = 1; sc++; } }
+    if (sc > 0.08 * cells) { let w = erode(grid, dilate(grid, z, px(26)), px(16)); for (let c = 0; c < n; c++) if (w[c] && (!near[c] || B.water[c])) w[c] = 0; let k = 0, ii = 0; for (let c = 0; c < n; c++) if (w[c]) { k++; if (pm[c]) ii++; } if (ii / (k + cells - ii) >= 0.42) return done(w, `건물 무리(블록 겹침 ${Math.round(iou * 100)}%)`); }
+    for (let c = 0; c < n; c++) z[c] = pm[c] && !B.water[c] ? 1 : 0; const w = erode(grid, dilate(grid, z, px(8)), px(8)); return done(w, `블록이 안 맞음(겹침 ${Math.round(iou * 100)}%) → 원 다각형에서 물만 뺌`); }
+  return done(q, `블록 ${whole.size}${partial.size ? ` + 일부 ${partial.size}(${opt._part})` : ''} · 겹침 ${Math.round(iou * 100)}%`, { dil: 4 });
+}
+/** 조각 묶기: parts [{zi, ring}] → [{ members:[zi…], ring(가장 큰 것), idx:[조각 번호…] }] */
+/*   같은 지역 = 겹침 비율 66% 이상, 또는 하나가 다른 하나 안에 들어 있고 가운데가 거의 같음, 또는 장소 이름이 같고 절반 이상 겹침(AURI 가 여러 분야를 나타내려고 테두리만 조금씩 줄여 겹쳐 그린 것) */
+export function groupParts(W, H, parts, sameIoU = 0.66) {
+  const g = 3, grid = makeGrid(W, H, g), n = grid.GW * grid.GH; const ms = parts.map(p => fillRings(grid, [p.ring], new Uint8Array(n), 1)); const ar = ms.map(m => m.reduce((a, v) => a + v, 0)); const cen = ms.map(m => { let x = 0, y = 0, k = 0; for (let c = 0; c < n; c++) if (m[c]) { x += (c % grid.GW) * g; y += ((c / grid.GW) | 0) * g; k++; } return k ? [x / k, y / k] : [0, 0]; }); const par = parts.map((_, i) => i); const find = (i) => par[i] === i ? i : (par[i] = find(par[i])); const pairs = [];
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { if (parts[i].zi === parts[j].zi || !ar[i] || !ar[j]) continue; let k = 0; for (let c = 0; c < n; c++) if (ms[i][c] && ms[j][c]) k++; const iou = k / (ar[i] + ar[j] - k); const ci = cen[i], cj = cen[j], size = Math.sqrt(Math.max(ar[i], ar[j])) * g; const same = iou >= sameIoU || (iou >= 0.5 && parts[i].place && parts[i].place === parts[j].place) || (iou >= 0.5 && k / Math.min(ar[i], ar[j]) >= 0.93 && Math.hypot(ci[0] - cj[0], ci[1] - cj[1]) < 0.13 * size); if (iou > 0.35) pairs.push({ i, j, iou, same }); if (same) par[find(j)] = find(i); }
+  const G = new Map(); parts.forEach((p, i) => { const r = find(i); if (!G.has(r)) G.set(r, { members: [], idx: [] }); const o = G.get(r); if (!o.members.includes(p.zi)) o.members.push(p.zi); o.idx.push(i); });
+  return { groups: [...G.values()].map(o => ({ ...o, ring: parts[o.idx.slice().sort((a, b) => ar[b] - ar[a])[0]].ring })), pairs };
+}
+/** 링 안쪽에서 가장자리로부터 가장 먼 점(번호 원을 줄 세울 자리). 가로로 w 만큼 여유가 있는 자리를 먼저 */
+export function innerSpot(rings, w = 0, avoid = []) {
+  const r = rings.slice().sort((a, b) => ringArea(b) - ringArea(a))[0], b = bboxOf(r); let best = null; const seg = (p) => { let m = Infinity; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[j], q = r[i], dx = q[0] - a[0], dy = q[1] - a[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)); } return m; };
+  const st = Math.max(4, Math.min(b[2] - b[0], b[3] - b[1]) / 24); for (let y = b[1] + st / 2; y < b[3]; y += st) for (let x = b[0] + st / 2; x < b[2]; x += st) { const ok = [-w / 2, 0, w / 2].filter(d => pointIn([x + d, y], r)).length; if (!ok) continue; const hitDot = avoid.filter(q => Math.abs(q[1] - y) < 34 && Math.abs(q[0] - x) < w / 2 + 34).length; const s = ok * 1000 - hitDot * 700 + Math.min(...[-w / 2, 0, w / 2].map(d => pointIn([x + d, y], r) ? seg([x + d, y]) : 0)) + seg([x, y]) * 0.3; if (!best || s > best.s) best = { s, p: [x, y] }; }
+  return best ? best.p : centroidOf([r]);
 }
 
-/** 구역 링에서 막힌 사각형(상자·제목·키맵·범례) 안쪽을 떼어 냅니다. 다 가려지면 원래 링을 돌려줍니다. */
+/** 구역 링에서 막힌 사각형(상자·제목·키맵·범례) 안쪽을 떼어 냅니다. 다 가려지면 빈 목록. */
 export function clipRingsOutside(W, H, rings, blockRects, simplifyFn, opt = {}) {
   if (!rings.length || !blockRects.length) return rings;
   const g = opt.g || 2, grid = makeGrid(W, H, g); const n = grid.GW * grid.GH;
@@ -215,47 +227,33 @@ export function clipRingsOutside(W, H, rings, blockRects, simplifyFn, opt = {}) 
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const c = j * grid.GW + i; if (m[c]) { m[c] = 0; any = true; } }
   }
   if (!any) return rings;
-  const out = maskToRings(grid, m, simplifyFn, opt.simplifyPx ?? 2, 0.08);
-  return out.length ? out : rings;
+  return maskToRings(grid, m, simplifyFn, opt.simplifyPx ?? 2, 0.08);
 }
 
 /* ── ② 열 배치 · 번호 · 번호 원 자리 ─────────────────────────────── */
 /**
- * @param zones  [{ rings, h(상자 높이) }]
+ * @param zones  [{ rings(대표 조각), h(상자 높이) }]   @param groups 같은 지역으로 묶인 사업지 번호들([[0,3],…]) — 같은 열에 두려고
  * @param opt    { W, H, boxW:440, margin:60, top:150, gap:11, bottom:30, keymapH:110, legendH }
- * @returns { boxes:[{x,y,w,h,col,num}], keymap:{x,y,w,h}, legend:{x,y,w}, overflow }
+ * 2026-12-04: 왼쪽/오른쪽 나누기를 모두 따져(2^사업지 수) 넘치지 않으면서 구역과 가장 가까운 쪽으로. 바닥에 내리는 상자는 없앰.
  */
-export function layoutColumns(zones, opt) {
-  const { W, H } = opt; const boxW = opt.boxW || 440, mg = opt.margin || 60, top = opt.top || 150, bottom = opt.bottom || 30;
-  const cents = zones.map(z => centroidOf(z.rings));
-  let col = cents.map(c => c[0] < W / 2 ? 'L' : 'R');
-  /* 균형: 차이가 2 이상이면 가운데에 가까운 것부터 옮김 */
-  const count = () => ({ L: col.filter(c => c === 'L').length, R: col.filter(c => c === 'R').length });
-  for (let guard = 0; guard < zones.length; guard++) {
-    const { L, R } = count(); if (Math.abs(L - R) <= 1) break;
-    const from = L > R ? 'L' : 'R';
-    const cand = col.map((c, i) => c === from ? i : -1).filter(i => i >= 0).sort((a, b) => Math.abs(cents[a][0] - W / 2) - Math.abs(cents[b][0] - W / 2))[0];
-    col[cand] = from === 'L' ? 'R' : 'L';
+export function layoutColumns(zones, opt, groups = []) {
+  const { W, H } = opt; const boxW = opt.boxW || 440, mg = opt.margin || 60, top = opt.top || 150, bottom = opt.bottom || 30, gap = opt.gap || 11;
+  const cents = zones.map(z => z.rings.length ? centroidOf(z.rings) : [W / 2, H / 2]); const tops = zones.map(z => Math.min(...z.rings.flat().map(p => p[1]), Infinity));
+  const rightX = W - mg - boxW, legendH = opt.legendH || 130, keymapH = opt.keymapH || 110;
+  const legend = { x: rightX, y: H - bottom - legendH, w: boxW, h: legendH }, keymap = { x: rightX, y: legend.y - gap - keymapH, w: boxW, h: keymapH };
+  const capL = H - bottom - top, capR = keymap.y - 6 - top; const N = zones.length; let best = null;
+  for (let mask = 0; mask < 1 << N; mask++) {
+    let hl = 0, hr = 0, nl = 0, nr = 0, cost = 0;
+    for (let i = 0; i < N; i++) { const R = mask >> i & 1; if (R) { hr += zones[i].h + 6; nr++; } else { hl += zones[i].h + 6; nl++; } const dx = (cents[i][0] - W / 2) * (R ? -1 : 1); if (dx > 0) cost += dx; }
+    for (const g of groups) if (g.length > 1 && new Set(g.map(i => mask >> i & 1)).size > 1) cost += 260;
+    const over = Math.max(0, hl - 6 - capL) + Math.max(0, hr - 6 - capR); cost += over * 40 + Math.max(0, Math.abs(nl - nr) - 1) * 70 + Math.abs(hl / capL - hr / capR) * 40;
+    if (!best || cost < best.cost) best = { cost, mask, over };
   }
-  const tops = zones.map(z => Math.min(...z.rings.flat().map(p => p[1]), Infinity));
-  const order = (c) => zones.map((_, i) => i).filter(i => col[i] === c).sort((a, b) => tops[a] - tops[b]);
-  const left = order('L'), right = order('R');
-  const num = new Array(zones.length); [...left, ...right].forEach((zi, k) => { num[zi] = k + 1; });
-  const rightX = W - mg - boxW;
-  const legendH = opt.legendH || 130, keymapH = opt.keymapH || 110;
-  const legend = { x: rightX, y: H - bottom - legendH, w: boxW, h: legendH };
-  const keymap = { x: rightX, y: legend.y - (opt.gap || 11) - keymapH, w: boxW, h: keymapH };
-  const stack = (ids, x, gap) => { let y = top; return ids.map(i => { const r = { x, y, w: boxW, h: zones[i].h, col: col[i], num: num[i], zi: i }; y += zones[i].h + gap; return r; }); };
-  let gap = opt.gap || 11;
-  let L = stack(left, mg, gap), R = stack(right, rightX, gap);
-  const bottomOf = (arr) => arr.length ? arr[arr.length - 1].y + arr[arr.length - 1].h : top;
-  let overflow = null;
-  if (bottomOf(R) > keymap.y - gap || bottomOf(L) > H - bottom) {
-    gap = 6; L = stack(left, mg, gap); R = stack(right, rightX, gap);
-    if (bottomOf(R) > keymap.y - gap || bottomOf(L) > H - bottom) overflow = { right: bottomOf(R) - (keymap.y - gap), left: bottomOf(L) - (H - bottom) };
-  }
-  const boxes = new Array(zones.length); [...L, ...R].forEach(r => { boxes[r.zi] = r; });
-  return { boxes, keymap, legend, col, num, overflow, cents };
+  const col = zones.map((_, i) => best.mask >> i & 1 ? 'R' : 'L'); const order = (c) => zones.map((_, i) => i).filter(i => col[i] === c).sort((a, b) => Math.abs(tops[a] - tops[b]) > 24 ? tops[a] - tops[b] : cents[a][1] - cents[b][1] || a - b);
+  const left = order('L'), right = order('R'); const num = new Array(N); [...left, ...right].forEach((zi, k) => { num[zi] = k + 1; });
+  const place = (ids, x, cap) => { const sum = ids.reduce((a, i) => a + zones[i].h, 0); const gp = ids.length > 1 ? Math.max(4, Math.min(gap, (cap - sum) / (ids.length - 1))) : gap; let y = top; return ids.map(i => { const r = { x, y, w: boxW, h: zones[i].h, col: col[i], num: num[i], zi: i }; y += zones[i].h + gp; return r; }); };
+  const boxes = new Array(N); [...place(left, mg, capL), ...place(right, rightX, capR)].forEach(r => { boxes[r.zi] = r; });
+  return { boxes, keymap, legend, col, num, overflow: best.over > 0 ? { total: best.over } : null, cents };
 }
 
 /** 번호 원 자리: 상자 쪽 변의 제목 줄 높이에서 수평선이 구역과 만나는 가장 바깥 점.

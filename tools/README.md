@@ -57,7 +57,7 @@
 
 ## 종합도 (`overview-map/`) — 자세히 [notes/09_종합도-히트맵.md](../notes/09_종합도-히트맵.md)
 
-`regions/<지역>.json`(사업지·글·정합값) → `build-overview-map.mjs`(SVG) → `export-jpg.mjs`(웹 JPG) · `svg-to-overlay.mjs`(웹 오버레이).
+`pptx-extract.mjs <PPT 푼 폴더> <최종 PNG>`(도형 → PNG px) → `compose/` → `register.mjs --write`(정합, 2026-12-04 부터) → `reframe.mjs --write`(지도 창) → `regions/<지역>.json`(사업지·글·정합값) → `build-overview-map.mjs`(SVG) → `export-jpg.mjs`(웹 JPG) · `svg-to-overlay.mjs`(웹 오버레이).
 pptx 판: `pptx-extract.mjs` → `run-pptx-region.mjs` → `refit-norot.mjs` → **`check-pois.mjs --write`(필수)** → `reframe.mjs`.
 그 밖: `v3.mjs`(담당자 수정본 규칙) · `risk.mjs`(히트맵·대상지·거점) · `fit-*.mjs`(옛 정합) · `extract-final.mjs` · `compose/`(9개 지자체 설정 조립) · 아이콘 2종.
 

@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AURI_COLORS } from './risk.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const slug = process.argv[2];
@@ -38,7 +39,7 @@ const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/overview-map/regio
 let svg = fs.readFileSync(svgFile, 'utf8').replace(/data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/g, '');
 
 /* ── 색 → 안전사고 유형 (AURI 7색, build-overview-map 과 같은 값) ── */
-const SAFETY_RGB = { industrial: [224, 60, 60], infection: [242, 140, 40], traffic: [240, 200, 40], crime: [60, 168, 74], suicide: [47, 127, 224], fire: [35, 35, 145], life: [150, 80, 200] };
+const SAFETY_RGB = Object.fromEntries(Object.entries(AURI_COLORS).map(([k, v]) => [k, v.rgb]));   // 2026-12-04: 옛 색(화재 남색)이 여기 따로 적혀 있어 갈색 화재 구역의 유형을 못 읽던 것 → risk.mjs 한 곳에서
 const SAFETY_LABEL = { industrial: '산업재해', infection: '감염병', traffic: '교통사고', crime: '범죄', suicide: '자살', fire: '화재', life: '생활안전' };
 function parseColor(c) {
   if (!c) return null; c = c.trim();
@@ -139,8 +140,9 @@ for (const m of zoneLayer.matchAll(/<(polygon|path)\b([^>]*)\/?>/g)) {
   const area = polyArea(sp);
   /* 같은 모양이 칠·선으로 두 번 들어 있으므로 면적·첫 점이 같으면 하나로 */
   const dup = polys.find(p => Math.abs(p.area - area) < area * 0.02 && Math.hypot(p.px[0][0] - sp[0][0], p.px[0][1] - sp[0][1]) < 3);
-  if (dup) { dup.safety = dup.safety || safety; dup.dashed = dup.dashed || /dasharray/.test(JSON.stringify(a)); continue; }
-  polys.push({ px: sp, area, safety, dashed: false });
+  const own = (a['data-z'] || '').split(',').filter(Boolean);   // 생성본은 어느 번호의 구역인지 적혀 있음(같은 지역이면 여럿)
+  if (dup) { dup.own = dup.own.length ? dup.own : own; dup.safety = dup.safety || safety; dup.dashed = dup.dashed || /dasharray/.test(JSON.stringify(a)); continue; }
+  polys.push({ px: sp, area, safety, dashed: false, own });
 }
 
 /* ── 2) 번호 원 ── */
@@ -216,7 +218,10 @@ const zones = boxes.map(b => {
   return { num: b.num, nums, type: b.type, place: b.place, safety, items, markers: mk.map(m => ({ label: m.label, px: m.px })), polygons: [] };
 });
 const used = new Set();
+/* 같은 지역을 여러 번호가 함께 쓰면 도형은 맨 앞 번호 하나에만(색도 그 분야) — 나머지는 번호 원만 */
+for (const p of polys) if (p.own.length) for (const z of zones) if (z.nums.includes(p.own[0])) { z.polygons.push(p); used.add(p); }
 for (const p of polys) {
+  if (used.has(p)) continue;
   let best = null, bd = 1e9;
   for (const z of zones) {
     if (z.safety && p.safety && z.safety !== p.safety) continue;
@@ -250,6 +255,8 @@ const out = {
   labels: labels.map(l => ({ text: l.text, at: toLL(l.px) })),
   orphanPolygons: orphan.map(p => ({ safety: p.safety, ring: p.px.map(toLL) })),
 };
+/* 지도 화면 범위 — 그림 전체(상자 밑까지)가 아니라 사업구역·번호가 있는 곳만 (2026-12-04: 지도를 켜면 너무 멀리 보이던 것) */
+{ const pts = out.zones.flatMap(z => [...z.polygons.flatMap(p => p.ring), ...z.markers.map(m => m.at)]); if (pts.length) { const la = pts.map(p => p[0]), ln = pts.map(p => p[1]), a = Math.min(...la), b = Math.max(...la), c = Math.min(...ln), d = Math.max(...ln), m = 0.06 * Math.max(b - a, (d - c) * 0.8); out.frame.bounds = [[+(a - m).toFixed(6), +(c - m * 1.25).toFixed(6)], [+(b + m).toFixed(6), +(d + m * 1.25).toFixed(6)]]; } }
 const outFile = path.join(ROOT, 'data/overview', slug + '.json');
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, JSON.stringify(out));

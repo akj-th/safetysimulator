@@ -355,7 +355,8 @@ if (RISK.enabled !== false) {
     console.log(`  대상지 추출: 중첩 칸 ${zone.stats.nOverlap} → 시가지 교집합 ${zone.stats.nBoth} → 조각 ${zone.stats.pieces} · ${zone.areaHa.toFixed(1)}ha (조사지 ${(me ? me.areaHa : '?')}ha)`);
   }
 }
-/* ── 주요 거점 (2026-10-16, 10/14 회의 ①: 복합위험지구 밖 밀도 높은 거점도 자동 표시) ─────────────
+/* ── 주요 거점 — 2026-12-04 담당자 "거점은 종합도에서 빼자": 그림에는 안 그림(risk.showHotspots: true 면 다시 그림). 아래 geojson 은 그대로 저장 ──
+   (2026-10-16, 10/14 회의 ①: 복합위험지구 밖 밀도 높은 거점도 자동 표시) ─────────────
    화면 안: 중점 분야 밀도가 함께 높은 꼭대기(반경 250m 안 최대)를 최대 hotCount 개. 이미 사업지 번호 원이 150m 안에 있으면 뺌.
    지자체 전체: TIF 범위 전체에서 50m 격자로 10곳 → <지역>_거점.geojson (현장 사진 촬영 좌표·개선 이미지 대상 고를 때 쓰도록) */
 let hotspots = [], hotspotsAll = [];
@@ -366,7 +367,7 @@ if (riskLayers.length && RISK.hotspots !== false) {
   const cand = findHotspots(riskLayers, fb, { cellM: RISK.hotCellM || 20, radiusM: RISK.hotRadiusM || 250, minT: RISK.hotMinT ?? 0.15, minScore: RISK.hotMinScore ?? 0.22, count: (RISK.hotCount || 6) + 8 });
   /* 상자 사이 빈 띠(가로 530~1390 · 세로 60~830) 안에 있는 것만 — 가장자리·상자 뒤에 숨는 거점은 geojson 에만 남김 */
   const inBand = (h) => { const [px, py] = from5186([h.x, h.y]); return px > 530 && px < 1390 && py > 60 && py < 830; };
-  hotspots = cand.filter(h => inBand(h) && markerPts.every(p => Math.hypot(p[0] - h.x, p[1] - h.y) > (RISK.hotExcludeM || 120))).slice(0, RISK.hotCount || 6);
+  if (RISK.showHotspots) hotspots = cand.filter(h => inBand(h) && markerPts.every(p => Math.hypot(p[0] - h.x, p[1] - h.y) > (RISK.hotExcludeM || 120))).slice(0, RISK.hotCount || 6);
   const ex = riskLayers.map(L => L.extent); const eb = [Math.max(...ex.map(e => e[0])), Math.max(...ex.map(e => e[1])), Math.min(...ex.map(e => e[2])), Math.min(...ex.map(e => e[3]))];
   hotspotsAll = findHotspots(riskLayers, eb, { cellM: 50, radiusM: 400, minT: RISK.hotMinT ?? 0.15, minScore: RISK.hotMinScore ?? 0.22, count: 10 });
   console.log(`  주요 거점: 화면 안 ${hotspots.length}곳 (후보 ${cand.length}) · 지자체 전체 ${hotspotsAll.length}곳`);
@@ -576,6 +577,7 @@ function legendSvg2() {
     const cy = y + pad + 10 + i * rowH, lx = x + pad, sw = 44;
     let g = '';
     switch (r.kind) {
+      case 'multi': g = [0, 1].map(k => `<circle cx="${lx + 13 + k * 18}" cy="${cy}" r="8.5" fill="#fff" stroke="${C.ink}" stroke-width="1.4"/><text x="${lx + 13 + k * 18}" y="${cy + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="${C.ink}">${k + 1}</text>`).join(''); break;
       case 'link': g = `<line x1="${lx}" y1="${cy}" x2="${lx + sw}" y2="${cy}" stroke="${C.navy}" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round"/><path d="M${lx + sw + 2} ${cy}l-8 -4.5v9z" fill="${C.navy}"/><path d="M${lx - 2} ${cy}l8 -4.5v9z" fill="${C.navy}"/>`; break;
       case 'patrol': g = `<line x1="${lx}" y1="${cy}" x2="${lx + sw}" y2="${cy}" stroke="${C.main}" stroke-width="3.5" stroke-dasharray="2 6" stroke-linecap="round"/><path d="M${lx + sw + 2} ${cy}l-8 -4.5v9z" fill="${C.main}"/><path d="M${lx - 2} ${cy}l8 -4.5v9z" fill="${C.main}"/>`; break;
       case 'survey': g = `<line x1="${lx}" y1="${cy}" x2="${lx + sw}" y2="${cy}" stroke="${SURVEY_COLOR}" stroke-width="1.6"/>`; break;
@@ -641,7 +643,7 @@ const frameRect = `M0 0H${W}V${H}H0Z`;
 const landAll = umd.paths.join('') || sgg.paths.join('');
 const P = (arr) => arr.length ? `<path d="${arr.join('')}"/>` : '';
 
-const titleW = Math.max(560, textW(cfg.title, 30) + 60).toFixed(0);
+const titleW = Math.max(560, textW(cfg.title, 30) + 60, textW(cfg.subtitle || '', 15) + 60).toFixed(0);   // 부제가 길면(목포·포천·사천) 제목 상자도 넓게
 
 /* ════════════════════════════════════════════════════════════════════
    v3 — 담당자 금천구 수정본 규칙 (v3.mjs 머리 주석 참고). style.v3 또는 --v3 로 켭니다.
@@ -651,83 +653,52 @@ const titleW = Math.max(560, textW(cfg.title, 30) + 60).toFixed(0);
 const IS_V3 = !!((cfg.style && cfg.style.v3) || ARGS.v3);
 let v3 = null;
 if (IS_V3 && !DEBUG_GRID) {
-  const ZO = Object.assign({ g: 2, minRatio: 0.35, maxMul: 3, dilatePx: 7, simplifyPx: 3, closePx: 0, smoothPx: 24, crossR: 60, crossArm: 20, debug: !!ARGS.debug }, (cfg.style && cfg.style.zoneFit) || {});
+  const ZO = Object.assign({ debug: !!ARGS.debug }, (cfg.style && cfg.style.zoneFit) || {});
   const pgPx = (pg) => pg.draftPx ? pg.draftPx.map(draftToPx) : pg.lnglat ? pg.lnglat.map(toPx) : pg.epsg5179.map(from5179);
   const poiPx = (cfg.pois || []).map(p => ({ name: p.name, px: anchorPx(p) }));
-  const zin = cfg.zones.map(z => {
-    const rings = (z.polygons || []).map(pgPx).filter(r => r.length >= 3);
-    const markers = (z.markers || []).map(m => anchorPx(m.at));
-    const pois = poiPx.filter(p => rings.some(r => V3.pointIn(p.px, r))).map(p => p.px);
-    const bb = rings.length ? [Math.min(...rings.flat().map(p => p[0])), Math.min(...rings.flat().map(p => p[1])), Math.max(...rings.flat().map(p => p[0])), Math.max(...rings.flat().map(p => p[1]))] : null;
-    const small = bb && Math.max(bb[2] - bb[0], bb[3] - bb[1]) < 50;
-    const kind = z.fitKind || ((/교차로/.test(z.type || '') || small) ? 'intersection' : 'blocks');
-    return { rings, markers, pois, keep: z.fit === false, kind };
-  });
-  const base = {
-    roads: roads.rings5179.map(r => r.map(from5179)),
-    water: [...river.rings5179, ...stream.rings5179, ...lake.rings5179].map(r => r.map(from5179)),
-    land: umd.rings5179.length ? umd.rings5179.map(r => r.map(from5179)) : [],
-  };
-  const fitted = V3.fitZonesToBlocks(W, H, zin, base, ZO, simplify);
-  const zrings = fitted.map((fz, i) => zin[i].keep ? zin[i].rings : fz.rings);
-  fitted.forEach((fz, i) => console.log(`  구역 ${cfg.zones[i].num || i + 1} ${cfg.zones[i].type}: ${zin[i].keep ? '원 다각형 유지(fit:false)' : fz.fitted ? '블록 맞춤 — ' + fz.note : '⚠ ' + fz.note + ' → 원 다각형'}`));
+  /* 조각(AURI 다각형 하나씩) → 같은 지역끼리 묶기 → 모양 잡기 (v3.mjs 머리 주석) */
+  const parts = []; cfg.zones.forEach((z, zi) => (z.polygons || []).forEach(pg => { const ring = pgPx(pg); if (ring.length >= 3) { const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]); const small = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 150; parts.push({ zi, ring, place: (z.place || '').replace(/[s·()~,]/g, '').replace(/(일대|인근)$/, ''), keep: z.fit === false || pg.fit === false, kind: pg.fitKind || z.fitKind || (/교차로/.test(z.type || '') && small && Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 1.6 * Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) ? 'intersection' : 'blocks'), minRatio: pg.minRatio }); } }));
+  const VB = V3.makeBase(W, H, { roads: roads.rings5179.map(r => r.map(from5179)), river: river.rings5179.map(r => r.map(from5179)), stream: stream.rings5179.map(r => r.map(from5179)), lake: lake.rings5179.map(r => r.map(from5179)), buildings: bldg.rings5179.map(r => r.map(from5179)), farms: farm.rings5179.map(r => r.map(from5179)), land: umd.rings5179.length ? umd.rings5179.map(r => r.map(from5179)) : [] }, 2);
+  const SAME = (cfg.style && cfg.style.sameIoU) ?? 0.66; const { groups, pairs } = V3.groupParts(W, H, parts, SAME);
+  pairs.forEach(p => console.log(`  겹침 ${(p.iou * 100).toFixed(0)}% ${cfg.zones[parts[p.i].zi].num}↔${cfg.zones[parts[p.j].zi].num}${p.same ? ' → 같은 지역' : ''}`));
+  groups.forEach(G => { const ps = G.idx.map(i => parts[i]); const f = V3.fitPart(VB, G.ring, { ...ZO, kind: ps.every(p => p.kind === 'intersection') ? 'intersection' : 'blocks', keep: ps.some(p => p.keep), ...(ps.some(p => p.minRatio) ? { minRatio: ps.find(p => p.minRatio).minRatio, minIoU: 0.25 } : {}), simplify }); G.rings = f.rings; G.raw = G.ring; console.log(`  구역 ${G.members.map(m => cfg.zones[m].num).join('')} ${cfg.zones[G.members[0]].type}: ${f.note}`); });
+  /* 사업지마다 대표 조각(가장 넓은 것) — 상자 열·번호 순서·지시선이 이 조각을 따라감 */
+  const areaOf = (G) => G.rings.reduce((t, r) => t + V3.ringArea(r), 0); const inView = (G) => { const c = V3.centroidOf(G.rings); return c[0] > 0 && c[0] < W && c[1] > 0 && c[1] < H; };
+  const mainOf = cfg.zones.map((z, zi) => groups.filter(G => G.members.includes(zi)).sort((p, q) => (inView(q) - inView(p)) || areaOf(q) - areaOf(p))[0] || null);
+  const zrings = mainOf.map(G => G ? G.rings : []);
 
-  /* 상자 높이 → 열 배치 */
+  /* 상자 높이 → 열 배치. 넘치면 글자를 조금씩 줄임 */
   const boxW = (cfg.zones[0] && cfg.zones[0].box && cfg.zones[0].box.w) || 440;
   const LPx = cfg.legendPos || {}; const lpRowH = LPx.rowH || 24;
+  if (groups.some(G => G.members.length > 1) && cfg.legend && !cfg.legend.some(r => r.kind === 'multi')) { const k = cfg.legend.findIndex(r => r.kind !== 'zonepoly'); cfg.legend.splice(k < 0 ? cfg.legend.length : k, 0, { kind: 'multi', label: '번호 여러 개 — 같은 구역에 여러 분야 사업' }); }
   const legendRows = (cfg.legend || []).length + (hotspots.length && !(cfg.legend || []).some(r => r.kind === 'hotspot') ? 1 : 0);
   const legendH = legendRows ? legendRows * lpRowH + 24 - 4 : 0;
   const keymapH = (cfg.keymap && cfg.keymap.h) || 110;
   const heights = () => cfg.zones.map((z, i) => zoneBox({ ...z, box: { x: 60, top: 0, w: boxW } }, i).h);
-  let lay = V3.layoutColumns(zrings.map((r, i) => ({ rings: r, h: heights()[i] })), { W, H, boxW, margin: 60, top: 150, gap: 11, bottom: 30, keymapH, legendH: cfg.keymap ? legendH : legendH });
-  if (lay.overflow) {   // 넘치면 상자 글을 8% 줄여 한 번 더
-    const B0 = Object.assign({ pad: 20, fsT: 24, fsP: 16, fsI: 17, lh: 24, rowGap: 5, ic: 36 }, (cfg.style && cfg.style.box) || {});
-    cfg.style = cfg.style || {}; cfg.style.box = Object.fromEntries(Object.entries(B0).map(([k, v]) => [k, +(v * 0.92).toFixed(1)]));
-    lay = V3.layoutColumns(zrings.map((r, i) => ({ rings: r, h: heights()[i] })), { W, H, boxW, margin: 60, top: 150, gap: 11, bottom: 30, keymapH, legendH });
-    /* 그래도 넘치면 넘친 열의 마지막 상자를 바닥으로 — 한 번으로 모자라면 둘까지 (2026-10-22 사상구: 한 상자를 옮겨도 ⑥ 이 키맵에 가렸음).
-       바닥 두 상자는 가운데 띠(520~1410) 에 나란히 */
-    let moved = 0;
-    for (let guard = 0; guard < 2 && lay.overflow; guard++) {
-      const colOf = lay.overflow.right > 0 ? 'R' : 'L';
-      const col = lay.boxes.map((b, i) => ({ b, i })).filter(o => o.b.col === colOf).sort((a, b) => b.b.y - a.b.y);
-      const last = col[0]; if (!last) break;
-      /* ★ 2026-11-09 밀양: 반대쪽 열 아래에 자리가 남으면 그 열 끝으로 (바닥 가운데는 구역이 있기 쉬움) */
-      const other = colOf === 'R' ? 'L' : 'R';
-      const oc = lay.boxes.filter(b => b.col === other).sort((a, b) => b.y - a.y);
-      const oBottom = oc.length ? oc[0].y + oc[0].h : 150, oLimit = other === 'R' ? lay.keymap.y - 6 : H - 30;
-      if (oBottom + 6 + last.b.h <= oLimit) { last.b.col = other; last.b.x = other === 'L' ? 60 : W - 60 - boxW; last.b.y = oBottom + 6; }
-      else { last.b.y = H - 30 - last.b.h; last.b.col = 'B'; moved++; }
-      const rest = col.slice(1); const limit = colOf === 'R' ? lay.keymap.y - 6 : H - 30;
-      const bottom = rest.length ? rest[0].b.y + rest[0].b.h : 150;
-      lay.overflow = bottom > limit ? { right: colOf === 'R' ? bottom - limit : 0, left: colOf === 'L' ? bottom - limit : 0 } : null;
-    }
-    if (moved) {
-      const B = lay.boxes.filter(b => b.col === 'B').sort((a, b) => a.y - b.y);
-      if (B.length === 1) {
-        /* ★ 2026-11-09 밀양: 가운데에 내린 상자가 바로 그 자리의 ⑥ 구역을 덮어(상자 밑 구역은 잘라냄) 번호만 남았음.
-           가운데 띠(520~1410) 안 세 자리(가운데·왼쪽·오른쪽) 중 구역 꼭짓점을 가장 적게 덮는 자리로 — 자기 구역은 3배로 셈 */
-        const b = B[0], own = lay.boxes.indexOf(b);
-        const cover = (x) => zrings.reduce((acc, rings, zi) => acc + rings.flat().filter(p => p[0] >= x && p[0] <= x + boxW && p[1] >= b.y && p[1] <= b.y + b.h).length * (zi === own ? 3 : 1), 0);
-        const xs = [(W - boxW) / 2, 520, 1410 - boxW];
-        b.x = xs.map(x => ({ x, c: cover(x) })).sort((p, q) => p.c - q.c)[0].x;
-      } else B.forEach((b, k) => { b.x = 520 + k * (boxW + 10); });
-      console.warn();
-    }
-    if (lay.overflow) console.warn('  ⚠ 상자 둘을 옮겨도 열이 넘칩니다 — 상자 글을 더 줄이거나 항목을 손보세요');
-  }
+  const B0 = Object.assign({ pad: 20, fsT: 24, fsP: 16, fsI: 17, lh: 24, rowGap: 5, ic: 36 }, (cfg.style && cfg.style.box) || {}); cfg.style = cfg.style || {};
+  const memberSets = groups.filter(G => G.members.length > 1).map(G => G.members); let lay = null;
+  for (const k of [1, 0.96, 0.92, 0.88, 0.84, 0.8, 0.76, 0.72]) { cfg.style.box = Object.fromEntries(Object.entries(B0).map(([q, x]) => [q, +(x * k).toFixed(1)])); lay = V3.layoutColumns(zrings.map((r, i) => ({ rings: r, h: heights()[i] })), { W, H, boxW, margin: 60, top: 150, gap: 11, bottom: 30, keymapH, legendH }, memberSets); if (!lay.overflow) { if (k < 1) console.log(`  상자 글자 ${Math.round(k * 100)}%`); break; } }
+  if (lay.overflow) console.warn('  ⚠ 상자가 열에서 넘칩니다 — 항목을 손보세요');
   const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮';
   /* 상자·제목·키맵·범례 밑으로 들어간 구역은 잘라냅니다 (가장자리 10px 는 겹쳐도 둠 — 담당자 수정본도 그 정도는 겹침) */
   const shrink = (r, d) => ({ x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d });
   const blockRects = [...lay.boxes.map(b => shrink(b, 10)), shrink({ x: 40, y: 36, w: +titleW, h: 92 }, 6)];
   if (cfg.keymap) blockRects.push(shrink({ x: lay.keymap.x, y: lay.keymap.y, w: boxW, h: keymapH }, 10));
   if (legendRows) blockRects.push(shrink({ x: lay.legend.x, y: lay.legend.y, w: boxW, h: legendH }, 10));
-  zrings.forEach((r, i) => { zrings[i] = V3.clipRingsOutside(W, H, r, blockRects, simplify); });
-  cfg.zones.forEach((z, i) => {
-    const b = lay.boxes[i];
-    z.box = { x: b.x, top: b.y, w: boxW }; z.num = CIRC[b.num - 1] || String(b.num);
-    const marker = V3.placeMarker(zrings[i], { ...b, col: b.col === 'B' ? (lay.cents[i][0] < W / 2 ? 'L' : 'R') : b.col }, 20);
-    z._v3 = { rings: zrings[i], marker, label: String(b.num), box: b };
-  });
+  groups.forEach(G => { const c = V3.clipRingsOutside(W, H, G.rings, blockRects, simplify); G.hidden = !c.length; G.rings = c; if (G.hidden) console.warn(`  ⚠ 구역 ${G.members.map(m => cfg.zones[m].num).join('')} 한 곳이 상자·화면 밖에 가려짐`); });
+  cfg.zones.forEach((z, i) => { const b = lay.boxes[i]; z.box = { x: b.x, top: b.y, w: boxW }; z.num = CIRC[b.num - 1] || String(b.num); z._v3 = { label: String(b.num), box: b, marker: null, extra: [] }; });
+  /* 번호 원 — 조각마다 하나씩. 사업지의 대표 조각에만 지시선. 같은 지역으로 묶인 조각은 안쪽에 번호를 나란히(상자에서 가까운 쪽부터, 지시선이 엇갈리지 않는 순서) */
+  groups.forEach(G => { G.members.sort((p, q) => lay.boxes[p].num - lay.boxes[q].num); G.first = G.members[0]; });
+  const visMain = cfg.zones.map((z, zi) => groups.filter(G => G.members.includes(zi) && !G.hidden).sort((p, q) => (q === mainOf[zi]) - (p === mainOf[zi]) || areaOf(q) - areaOf(p))[0] || null);
+  groups.filter(G => !G.hidden).forEach(G => {
+    if (G.members.length === 1) { const zi = G.members[0], b = lay.boxes[zi]; const pt = V3.placeMarker(G.rings, b, 20); if (visMain[zi] === G) cfg.zones[zi]._v3.marker = pt; else cfg.zones[zi]._v3.extra.push(pt); return; }
+    const D = 41, n = G.members.length, [cx, cy] = V3.innerSpot(G.rings, (n - 1) * D, poiPx.map(p => p.px)); const dist = (m) => { const b = lay.boxes[m]; return cy >= b.y + 14 && cy <= b.y + b.h - 14 ? 0 : Math.min(Math.abs(cy - b.y - 38), Math.abs(cy - b.y - b.h + 38)); };
+    const Ls = G.members.filter(m => lay.boxes[m].col === 'L').sort((p, q) => dist(p) - dist(q)), Rs = G.members.filter(m => lay.boxes[m].col !== 'L').sort((p, q) => dist(q) - dist(p));
+    [...Ls, ...Rs].forEach((m, k) => { const pt = [cx + (k - (n - 1) / 2) * D, cy]; if (visMain[m] === G) cfg.zones[m]._v3.marker = pt; else cfg.zones[m]._v3.extra.push(pt); }); });
+  cfg.zones.forEach((z) => { if (!z._v3.marker) { console.warn(`  ⚠ 사업지 ${z.num} 번호 원을 놓을 구역이 없음`); z._v3.marker = [W / 2, H / 2]; z._v3.noLeader = true; } });
+  /* 번호 원끼리 겹치면 세로로 조금 밀어 떼어 놓음 (묶음 안의 나란한 원은 그대로) */
+  { const single = []; cfg.zones.forEach(z => { single.push({ z, p: z._v3.marker, set: q => { z._v3.marker = q; } }); z._v3.extra.forEach((e, k) => single.push({ z, p: e, set: q => { z._v3.extra[k] = q; } })); }); const lock = new Set(); groups.filter(G => G.members.length > 1).forEach(G => G.members.forEach(m => { const z = cfg.zones[m]; single.forEach(o => { if (o.z === z && G.rings.some(r => V3.pointIn(o.p, r))) lock.add(o); }); }));
+    for (let it = 0; it < 30; it++) { let mv = false; for (let i = 0; i < single.length; i++) for (let j = i + 1; j < single.length; j++) { const P = single[i], Q = single[j], d = Math.hypot(P.p[0] - Q.p[0], P.p[1] - Q.p[1]); if (d >= 39 || (lock.has(P) && lock.has(Q))) continue; const t = lock.has(P) ? Q : lock.has(Q) ? P : (P.p[1] <= Q.p[1] ? Q : P), o = t === P ? Q : P; const ux = t.p[0] - o.p[0], uy = t.p[1] - o.p[1], L = Math.hypot(ux, uy); const q = L > 1 ? [o.p[0] + ux / L * 40, o.p[1] + uy / L * 40] : [o.p[0], o.p[1] + 40]; t.p = q; t.set(q); mv = true; } if (!mv) break; } }
   if (cfg.keymap) Object.assign(cfg.keymap, { x: lay.keymap.x, y: lay.keymap.y, w: boxW, h: keymapH, below: undefined });
   if (legendRows) cfg.legendPos = Object.assign({}, LPx, { x: lay.legend.x, y: lay.legend.y, w: boxW, bottom: undefined, below: undefined });
 
@@ -735,7 +706,7 @@ if (IS_V3 && !DEBUG_GRID) {
   const hard = [...lay.boxes.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h })), { x: 40, y: 36, w: +titleW, h: 92 }];
   if (cfg.keymap) hard.push({ x: lay.keymap.x, y: lay.keymap.y, w: boxW, h: keymapH });
   if (legendRows) hard.push({ x: lay.legend.x, y: lay.legend.y, w: boxW, h: legendH });
-  const markerRects = cfg.zones.map(z => ({ x: z._v3.marker[0] - 20, y: z._v3.marker[1] - 20, w: 40, h: 40 }));
+  const markerRects = cfg.zones.flatMap(z => [z._v3.marker, ...z._v3.extra].map(p => ({ x: p[0] - 20, y: p[1] - 20, w: 40, h: 40 })));
   const dotRects = poiPx.map(p => ({ x: p.px[0] - 8, y: p.px[1] - 8, w: 16, h: 16 }));
   const leaderRects = cfg.zones.flatMap(z => { const b = z._v3.box, [mx, my] = z._v3.marker; const right = mx > b.x + b.w; const sx = right ? b.x + b.w : b.x;
     if (my >= b.y + 14 && my <= b.y + b.h - 14) return [{ x: Math.min(sx, mx), y: my - 4, w: Math.abs(sx - mx), h: 8 }];
@@ -748,9 +719,10 @@ if (IS_V3 && !DEBUG_GRID) {
   const hot = V3.placePoiLabels(hotPx, [...hard, ...markerRects, ...dotRects, ...leaderRects, ...hotRects], textW, W, H, { fs: 12, gap: 20 });
   const pois = V3.placePoiLabels(poiPx, [...hard, ...markerRects, ...dotRects, ...leaderRects, ...hotRects, ...hot.map(p => p.label.rect)], textW, W, H);
   const labelsIn = (cfg.labels || []).map(l => ({ ...l, px: anchorPx(l) }));
-  const labels = V3.placeNameLabels(labelsIn, zrings.flat(), hard, [...markerRects, ...dotRects, ...leaderRects, ...hotRects, ...hot.map(p => p.label.rect), ...pois.map(p => p.label.rect)], textW, W, H, { fs: 20, letterSpacing: 6, maxShift: 200 });
+  const labels = V3.placeNameLabels(labelsIn, groups.flatMap(G => G.rings), hard, [...markerRects, ...dotRects, ...leaderRects, ...hotRects, ...hot.map(p => p.label.rect), ...pois.map(p => p.label.rect)], textW, W, H, { fs: 20, letterSpacing: 6, maxShift: 200 });
   labels.forEach(l => { if (!l.at) console.warn(`  ⚠ 지명 "${l.text}" 자리 없음 → 뺌`); else if (l.moved > 1) console.log(`  지명 "${l.text}" ${Math.round(l.moved)}px 옮김`); });
-  v3 = { pois, hot, labels: labels.filter(l => l.at), fitted };
+  /* 상자 밑에 깔린 시설은 뺌 */ const under = (p) => hard.some(r => p.px[0] > r.x - 4 && p.px[0] < r.x + r.w + 4 && p.px[1] > r.y - 4 && p.px[1] < r.y + r.h + 4) || p.px[0] < 6 || p.px[0] > W - 6 || p.px[1] < 6 || p.px[1] > H - 6;
+  v3 = { pois: pois.filter(p => !under(p)), hot, labels: labels.filter(l => l.at), groups: groups.filter(G => !G.hidden) };
 }
 
 const zoneBoxes = []; const rectOf = {};
@@ -808,7 +780,7 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
   </filter>
 </defs>
 ${L('01_위성영상', `<rect width="${W}" height="${H}" fill="${C.sea}"/>\n${tiles}`, bg64 ? '' : 'filter="url(#sat)"')}
-${IS_V3 ? L('02_바다_육지', `<path d="${frameRect}${landAll}" fill-rule="evenodd" fill="${C.sea}"/>`, 'opacity="0.5"') : L('02_바다_육지', `<path d="${frameRect}${landAll}" fill-rule="evenodd" fill="${C.sea}" opacity="0.9"/>\n<path d="${landAll}" fill="#FFFFFF" opacity="0.30"/>`)}
+${IS_V3 ? L('02_바다_육지', `<path d="${frameRect}${landAll}" fill-rule="evenodd" fill="${C.sea}"/>`, `opacity="${(cfg.style && cfg.style.seaOpacity) ?? 0.5}"`) : L('02_바다_육지', `<path d="${frameRect}${landAll}" fill-rule="evenodd" fill="${C.sea}" opacity="0.9"/>\n<path d="${landAll}" fill="#FFFFFF" opacity="0.30"/>`)}
 ${L('03_전답', P(farm.paths), `fill="${C.farm}" stroke="#FFFFFF" stroke-width="0.2" opacity="0.55"`)}
 ${L('04_수계', P([...river.paths, ...stream.paths, ...lake.paths]), IS_V3 ? `fill="${C.water}" opacity="0.6"` : `fill="${C.water}" stroke="${C.contrast}" stroke-width="0.6" opacity="0.85"`)}
 ${heat ? L('04-1_위험도_히트맵', `<image x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" xlink:href="${heat.dataUrl}"/>`, IS_V3 ? 'opacity="0.6"' : '') : ''}
@@ -821,11 +793,11 @@ ${(cfg.style && cfg.style.dimOpacity === 0) ? '' : L('11_대상지밖_어둡게'
 ${(cfg.style && cfg.style.hideZoneLines) ? '' : zonePaths ? L('12_조사지_AURI', `<path d="${surveyPathAll}" fill="none" stroke="${SURVEY_COLOR}" stroke-width="1.4" opacity="0.95"/>`) : ''}
 ${(cfg.style && cfg.style.hideZoneLines) ? '' : L('13_대상지_경계', `<path d="${zonePathAll}" fill="none" stroke="#FFFFFF" stroke-width="8" opacity="0.5" stroke-linejoin="round"/>\n<path d="${zonePathAll}" fill="#FFFFFF" opacity="0.14" stroke="none"/>\n<path d="${zonePathAll}" fill="none" stroke="${C.main}" stroke-width="2.6" stroke-linejoin="round"/>`)}
 ${L('13-1_사업지_구역', IS_V3 && v3
-  ? cfg.zones.flatMap(z => z._v3.rings.map(r => { const col = z.safety && AURI_COLORS[z.safety] ? `rgb(${AURI_COLORS[z.safety].rgb.join(',')})` : C.main; const d = ringPath(r, 0.3); return d ? `<path d="${d}" fill="${col}" opacity="${(cfg.style && cfg.style.zoneFillOpacity) ?? 0.4}"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.8" stroke-linejoin="round"/>` : ''; })).join('\n')
+  ? v3.groups.slice().sort((p, q) => q.rings.reduce((t, r) => t + V3.ringArea(r), 0) - p.rings.reduce((t, r) => t + V3.ringArea(r), 0)).flatMap(G => G.rings.map(r => { const z = cfg.zones[G.first], dz = G.members.map(m => cfg.zones[m]._v3.label).join(','); const col = z.safety && AURI_COLORS[z.safety] ? `rgb(${AURI_COLORS[z.safety].rgb.join(',')})` : C.main; const d = ringPath(r, 0.3); return d ? `<path data-z="${dz}" d="${d}" fill="${col}" opacity="${(cfg.style && cfg.style.zoneFillOpacity) ?? 0.4}"/><path data-z="${dz}" d="${d}" fill="none" stroke="${col}" stroke-width="2.8" stroke-linejoin="round"/>` : ''; })).join('\n')
   : cfg.zones.flatMap(z => (z.polygons || []).map(pg => { const sk = pg.color || z.safety; const col = sk && AURI_COLORS[sk] ? `rgb(${AURI_COLORS[sk].rgb.join(',')})` : C.main; const d = ringPath(pg.draftPx ? pg.draftPx.map(draftToPx) : pg.epsg5179.map(from5179), 0.3); return d ? `<path d="${d}" fill="${col}" opacity="0.13"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${pg.dashed ? 2.2 : 2.8}"${pg.dashed ? ' stroke-dasharray="9 6"' : ''} stroke-linejoin="round"/>` : ''; })).join('\n'))}
 ${L('14_구간표시', (cfg.routes || []).map(routeSvg).join('\n'))}
-${IS_V3 && v3 ? L('16_지시선', zoneBoxes.map(b => leader(b.rect, b.z._v3.marker, true)).join('\n')) : ''}
-${L('14-1_사업지_번호', cfg.zones.flatMap(z => (IS_V3 && v3 ? [{ at: null, label: z._v3.label }] : (z.markers || [])).map(m => { const [x, y] = m.at ? anchorPx(m.at) : z._v3.marker; const col = z.safety && AURI_COLORS[z.safety] ? `rgb(${AURI_COLORS[z.safety].rgb.join(',')})` : C.main; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="19" fill="${col}" stroke="#fff" stroke-width="2.5"/><text x="${x.toFixed(1)}" y="${(y + 7).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="700" fill="#fff">${esc(String(m.label))}</text>`; })).join('\n'))}
+${IS_V3 && v3 ? L('16_지시선', zoneBoxes.filter(b => !b.z._v3.noLeader).map(b => leader(b.rect, b.z._v3.marker, true)).join('\n')) : ''}
+${L('14-1_사업지_번호', cfg.zones.flatMap(z => (IS_V3 && v3 ? [z._v3.marker, ...z._v3.extra].map(p => ({ p, label: z._v3.label })) : (z.markers || [])).map(m => { const [x, y] = m.p || anchorPx(m.at); const col = z.safety && AURI_COLORS[z.safety] ? `rgb(${AURI_COLORS[z.safety].rgb.join(',')})` : C.main; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="19" fill="${col}" stroke="#fff" stroke-width="2.5"/><text x="${x.toFixed(1)}" y="${(y + 7).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="700" fill="#fff">${esc(String(m.label))}</text>`; })).join('\n'))}
 ${L('15-2_주요_거점', IS_V3 && v3 ? v3.hot.map((p, i) => { const [x, y] = p.px, lb = p.label, tag = String.fromCharCode(65 + i); const ta = `x="${lb.x.toFixed(1)}" y="${lb.y.toFixed(1)}" text-anchor="${lb.anchor}" font-family="${FONT}" font-size="12" font-weight="600"`; return `<path d="M${x.toFixed(1)} ${(y - 15).toFixed(1)}L${(x + 15).toFixed(1)} ${y.toFixed(1)}L${x.toFixed(1)} ${(y + 15).toFixed(1)}L${(x - 15).toFixed(1)} ${y.toFixed(1)}Z" fill="${C.ink}" stroke="#fff" stroke-width="2.2"/><text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="700" fill="#fff">${tag}</text><text ${ta} fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" opacity="0.9">${esc(p.name)}</text><text ${ta} fill="${C.text}">${esc(p.name)}</text>`; }).join('\n') : hotspots.map((h, i) => { const [x, y] = from5186([h.x, h.y]); const tag = String.fromCharCode(65 + i); const top = Object.entries(h.parts).sort((a, b) => b[1] - a[1]).filter(e => e[1] >= 0.15).map(e => AURI_COLORS[e[0]].label).join('·'); const txt = `거점 ${tag} · ${top}`; const tw = textW(txt, 12) + 12; return `<path d="M${x.toFixed(1)} ${(y - 15).toFixed(1)}L${(x + 15).toFixed(1)} ${y.toFixed(1)}L${x.toFixed(1)} ${(y + 15).toFixed(1)}L${(x - 15).toFixed(1)} ${y.toFixed(1)}Z" fill="${C.ink}" stroke="#fff" stroke-width="2.2"/><text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="700" fill="#fff">${tag}</text><rect x="${(x + 19).toFixed(1)}" y="${(y - 9).toFixed(1)}" width="${tw.toFixed(1)}" height="18" rx="3" fill="#fff" opacity="0.9"/><text x="${(x + 25).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-family="${FONT}" font-size="12" font-weight="600" fill="${C.text}">${esc(txt)}</text>`; }).join('\n'))}
 ${L('15-1_시설', IS_V3 && v3
   ? v3.pois.map(p => { const [x, y] = p.px, lb = p.label; const ta = `x="${lb.x.toFixed(1)}" y="${lb.y.toFixed(1)}" text-anchor="${lb.anchor}" font-family="${FONT}" font-size="13" font-weight="700"`; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="#E03C3C" stroke="#fff" stroke-width="2"/><text ${ta} fill="${C.text}">${esc(p.name)}</text>`; }).join('\n')
